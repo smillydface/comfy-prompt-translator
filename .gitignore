@@ -1,0 +1,12 @@
+# 中间产物与临时文件
+_dict_dump.txt
+_neg.txt
+_expected.json
+_*.txt
+_*.json
+dom.txt
+err.txt
+selftest_out.txt
+.ptc-repl-*
+# 运行时生成
+config.json
