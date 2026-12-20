@@ -38,7 +38,7 @@ summary { cursor:pointer; font-size:14px; color:var(--dim); }
 <div class=sub>纯前端单文件网页 · 双击即用 · 输入中文想法 → 英文正面提示词 + 负面提示词 · 无审核无过滤 · 数据不出本机</div>
 <label>中文想法（逗号/句号分隔的标签或整句描述均可）</label>
 <textarea id=src rows=5 placeholder='例如：一个穿着白色连衣裙的可爱女孩，长发，蓝色眼睛，微笑，站在樱花树下，阳光，柔光，电影感'></textarea>
-<div class=row><label style='margin:0'><input type=checkbox id=useOnline checked> 未命中词用网络词典补翻（百度联想词典，免费无密钥；网络不可用时自动保留原词）</label></div>
+<div class=row><label style='margin:0'><input type=checkbox id=useOnline checked> 未命中词用网络词典补翻（MyMemory 免费翻译接口；网络不可用时自动保留原词）</label></div>
 <div class=row><button id=go>翻译</button><span id=status class=hint></span></div>
 <div class=out>
 <div class=box><h2><span>正向提示词 positive</span><button class=ghost id=copyPos>复制</button></h2><pre id=pos></pre></div>
@@ -55,7 +55,7 @@ summary { cursor:pointer; font-size:14px; color:var(--dim); }
 <textarea id=negTpl rows=4></textarea>
 <div class=row><button class=ghost id=saveNeg>保存模板</button><button class=ghost id=resetNeg>恢复默认</button><span id=negStatus class=hint></span></div>
 </details>
-<div class=note>说明：规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存；勾选「未命中词用网络词典补翻」后，只有词典里没有的词会发给百度联想词典接口查询英文释义，其余文本不上传任何服务器。代码中无任何审核或过滤逻辑。网络词典为联想式释义，个别词可能不准，可用上方自定义词典覆盖。</div>
+<div class=note>说明：规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存；勾选「未命中词用网络词典补翻」后，只有词典里没有的词会发给 MyMemory 免费翻译接口（api.mymemory.translated.net）查询英文翻译，其余文本不上传任何服务器。代码中无任何审核或过滤逻辑。网络翻译为机器翻译，个别词可能不准，可用上方自定义词典覆盖。</div>
 </div>
 <script>
 var DICT = [
@@ -1260,26 +1260,22 @@ function renderUnknown(u){
 function onlineLookup(word, ms){
   return new Promise(function(resolve){
     var done = false;
-    var cbName = '__ol' + Math.floor(Math.random() * 1e9);
-    var to = setTimeout(function(){ if(!done){ done = true; delete window[cbName]; resolve(null); } }, ms || 6000);
-    window[cbName] = function(d){
-      if(done){ return; }
-      done = true;
-      clearTimeout(to);
-      delete window[cbName];
-      var v = null;
-      if(d && d.errno === 0 && d.data && d.data.length){
-        var raw = String(d.data[0].v || '');
-        raw = raw.replace(/\[[^\]]*\]/g, ' ').trim();
-        if(raw && !/[\u4e00-\u9fff]/.test(raw) && /^[\x00-\x7F .,;:!?'-]+$/.test(raw)){ v = raw; }
-      }
-      resolve(v);
-    };
-    var s = document.createElement('script');
-    s.src = 'https://fanyi.baidu.com/sug?kw=' + encodeURIComponent(word) + '&cb=' + cbName;
-    s.onerror = function(){ if(!done){ done = true; clearTimeout(to); delete window[cbName]; resolve(null); } };
-    document.body.appendChild(s);
-    setTimeout(function(){ if(s.parentNode){ s.parentNode.removeChild(s); } }, 9000);
+    var to = setTimeout(function(){ if(!done){ done = true; resolve(null); } }, ms || 8000);
+    var finish = function(v){ if(!done){ done = true; clearTimeout(to); resolve(v); } };
+    try {
+      fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(word) + '&langpair=zh-CN|en')
+        .then(function(resp){ return resp.json(); })
+        .then(function(j){
+          if(!j || String(j.responseStatus) !== '200' || !j.responseData){ finish(null); return; }
+          var t = j.responseData.translatedText;
+          if(typeof t !== 'string'){ finish(null); return; }
+          t = t.replace(/[\[\]()]/g, ' ').trim();
+          if(t && !/[\u4e00-\u9fff]/.test(t) && /^[\x00-\x7F .,;:!?'-]+$/.test(t)){
+            finish(t.split(';')[0].split(',')[0].trim());
+          } else { finish(null); }
+        })
+        .catch(function(){ finish(null); });
+    } catch(e){ finish(null); }
   });
 }
 q('go').onclick = function(){
