@@ -1,4 +1,6 @@
 # 中间产物与临时文件
+__pycache__/
+*.pyc
 _dict_dump.txt
 _neg.txt
 _expected.json
