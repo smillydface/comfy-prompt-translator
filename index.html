@@ -51,11 +51,11 @@ summary { cursor:pointer; font-size:14px; color:var(--dim); }
 <div class=row><button class=ghost id=saveDict>保存词典</button><button class=ghost id=resetDict>清空自定义词典</button><span id=dictStatus class=hint></span></div>
 </details>
 <details>
-<summary>负面提示词模板（保存后作为默认 negative；保存在本浏览器）</summary>
+<summary>负面提示词模板（留空＝根据正面内容自动生成；保存自定义后始终使用自定义；保存在本浏览器）</summary>
 <textarea id=negTpl rows=4></textarea>
 <div class=row><button class=ghost id=saveNeg>保存模板</button><button class=ghost id=resetNeg>恢复默认</button><span id=negStatus class=hint></span></div>
 </details>
-<div class=note>说明：规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存，默认完全离线、不向任何服务器发送任何文本。「未命中词用网络词典补翻」默认关闭；只有手动勾选后，词典里没有的词才会发给 MyMemory 免费翻译接口（api.mymemory.translated.net）查询英文翻译。词典里没有的词建议在下方自定义词典中补录，补录后无需联网。代码中无任何审核或过滤逻辑。</div>
+<div class=note>说明：规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存，默认完全离线、不向任何服务器发送任何文本。负面提示词会按正面内容自动匹配（人物/风景/动物等类别），模板留空即可；也可在下方保存自定义模板。「未命中词用网络词典补翻」默认关闭；只有手动勾选后，词典里没有的词才会发给 MyMemory 免费翻译接口（api.mymemory.translated.net）查询英文翻译。词典里没有的词建议在下方自定义词典中补录，补录后无需联网。代码中无任何审核或过滤逻辑。</div>
 </div>
 <script>
 var DICT = [
@@ -1150,6 +1150,31 @@ var COLLOC_FIX = [
   ['at on', 'on'],
 ];
 var DEFAULT_NEG = "lowres, bad anatomy, bad hands, extra fingers, fewer fingers, missing fingers, extra limbs, fused fingers, malformed hands, poorly drawn face, bad face, disfigured, deformed, mutated, cropped, out of frame, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, text, error, blurry, duplicate";
+var NEG_BASE = ["lowres", "worst quality", "low quality", "normal quality", "jpeg artifacts", "signature", "watermark", "username", "text", "error", "blurry", "duplicate"];
+var NEG_GROUPS = [
+  { keys: ["girl","boy","woman","man","lady","person","people","child","kid","baby","portrait","face","eyes","hair","mouth","lips","teeth","smile","hands","body","skin"],
+    add: ["bad anatomy","bad hands","extra fingers","fewer fingers","missing fingers","extra limbs","fused fingers","malformed hands","poorly drawn face","bad face","disfigured","deformed","mutated","cross-eyed","bad eyes"] },
+  { keys: ["forest","tree","trees","mountain","sky","cloud","clouds","sea","ocean","lake","river","water","beach","street","city","building","field","grass","flower","flowers","snow","rain","night","sunset","sunrise","landscape","scenery","village","bridge","road","desert","garden","park"],
+    add: ["cropped","out of frame","blurry background"] },
+  { keys: ["cat","dog","bird","horse","panda","tiger","lion","dragon","fox","wolf","deer","animal","pet"],
+    add: ["bad anatomy","extra limbs","malformed limbs"] }
+];
+function dynamicNegative(pos){
+  var lower = " " + String(pos || "").toLowerCase().replace(/[.,;:!?'"()\[\]]/g, " ") + " ";
+  var out = NEG_BASE.slice();
+  for(var i = 0; i < NEG_GROUPS.length; i++){
+    var g = NEG_GROUPS[i];
+    for(var j = 0; j < g.keys.length; j++){
+      if(lower.indexOf(" " + g.keys[j] + " ") >= 0){
+        for(var k = 0; k < g.add.length; k++){
+          if(out.indexOf(g.add[k]) < 0){ out.push(g.add[k]); }
+        }
+        break;
+      }
+    }
+  }
+  return out.join(", ");
+}
 function q(id){ return document.getElementById(id); }
 function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
 function lsSet(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
@@ -1241,7 +1266,7 @@ function translate(text){
   COLLOC_FIX.forEach(function(pair){ result = result.split(pair[0]).join(pair[1]); });
   return [result, allUnknown];
 }
-function negTemplate(){ var t = lsGet('negTpl'); return (t === null || t === '') ? DEFAULT_NEG : t; }
+function negTemplate(pos){ var t = lsGet('negTpl'); return (t === null || t === '') ? dynamicNegative(pos) : t; }
 function copyIt(id){
   var t = q(id).textContent;
   if(!t){ return; }
@@ -1289,7 +1314,7 @@ q('go').onclick = function(){
     q('status').textContent = note;
   }
   var r = translate(src);
-  var pos = r[0], unknown = r[1], neg = negTemplate();
+  var pos = r[0], unknown = r[1];
   if(unknown.length && q('useOnline').checked){
     var jobs = [];
     for(var i = 0; i < unknown.length; i++){
@@ -1306,11 +1331,11 @@ q('go').onclick = function(){
     }
     Promise.all(jobs).then(function(res){
       var ok = res.reduce(function(a, b){ return a + b; }, 0);
-      show(ok ? ('完成（词典 ' + unknown.length + ' 个未命中词，网络补翻 ' + ok + ' 个）') : '完成（网络补翻不可用，未命中词原样保留）', pos, neg);
+      show(ok ? ('完成（词典 ' + unknown.length + ' 个未命中词，网络补翻 ' + ok + ' 个）') : '完成（网络补翻不可用，未命中词原样保留）', pos, negTemplate(pos));
       renderUnknown(ok === unknown.length ? [] : unknown);
     });
   } else {
-    show('完成（规则词典引擎）', pos, neg);
+    show('完成（规则词典引擎）', pos, negTemplate(pos));
     renderUnknown(unknown);
   }
 };
@@ -1331,11 +1356,11 @@ q('saveNeg').onclick = function(){
 };
 q('resetNeg').onclick = function(){
   lsSet('negTpl', '');
-  q('negTpl').value = DEFAULT_NEG;
-  q('negStatus').textContent = '已恢复默认';
+  q('negTpl').value = '';
+  q('negStatus').textContent = '已恢复自动生成';
 };
 q('dict').value = lsGet('dictUser') || '';
-q('negTpl').value = negTemplate();
+q('negTpl').value = lsGet('negTpl') || '';
 if(location.hash === '#selftest'){
   var CASES = ['一个女孩，长发，蓝色眼睛', '一个穿着白色连衣裙的可爱女孩，长发，蓝色眼睛，微笑，站在樱花树下，阳光，柔光，电影感，杰作，最高画质', 'masterpiece, best quality, 8k, 一个女孩', '夕阳下的一只猫', '赛博朋克风格，霓虹灯，雨夜，街道'];
   var out = CASES.map(function(t){ return [t, translate(t)]; });
