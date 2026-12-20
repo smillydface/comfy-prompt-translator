@@ -38,7 +38,7 @@ summary { cursor:pointer; font-size:14px; color:var(--dim); }
 <div class=sub>纯前端单文件网页 · 双击即用 · 输入中文想法 → 英文正面提示词 + 负面提示词 · 无审核无过滤 · 数据不出本机</div>
 <label>中文想法（逗号/句号分隔的标签或整句描述均可）</label>
 <textarea id=src rows=5 placeholder='例如：一个穿着白色连衣裙的可爱女孩，长发，蓝色眼睛，微笑，站在樱花树下，阳光，柔光，电影感'></textarea>
-<div class=row><label style='margin:0'><input type=checkbox id=useOnline checked> 未命中词用网络词典补翻（MyMemory 免费翻译接口；网络不可用时自动保留原词）</label></div>
+<div class=row><label style='margin:0'><input type=checkbox id=useOnline> 未命中词用网络词典补翻（MyMemory 免费翻译接口，默认关闭；勾选后仅未命中词联网查询）</label></div>
 <div class=row><button id=go>翻译</button><span id=status class=hint></span></div>
 <div class=out>
 <div class=box><h2><span>正向提示词 positive</span><button class=ghost id=copyPos>复制</button></h2><pre id=pos></pre></div>
@@ -55,7 +55,7 @@ summary { cursor:pointer; font-size:14px; color:var(--dim); }
 <textarea id=negTpl rows=4></textarea>
 <div class=row><button class=ghost id=saveNeg>保存模板</button><button class=ghost id=resetNeg>恢复默认</button><span id=negStatus class=hint></span></div>
 </details>
-<div class=note>说明：规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存；勾选「未命中词用网络词典补翻」后，只有词典里没有的词会发给 MyMemory 免费翻译接口（api.mymemory.translated.net）查询英文翻译，其余文本不上传任何服务器。代码中无任何审核或过滤逻辑。网络翻译为机器翻译，个别词可能不准，可用上方自定义词典覆盖。</div>
+<div class=note>说明：规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存，默认完全离线、不向任何服务器发送任何文本。「未命中词用网络词典补翻」默认关闭；只有手动勾选后，词典里没有的词才会发给 MyMemory 免费翻译接口（api.mymemory.translated.net）查询英文翻译。词典里没有的词建议在下方自定义词典中补录，补录后无需联网。代码中无任何审核或过滤逻辑。</div>
 </div>
 <script>
 var DICT = [
@@ -612,6 +612,7 @@ var DICT = [
   ["望天", "looking at the sky"],
   ["凝视", "gazing"],
   ["望向远处", "looking into the distance"],
+  ["向上看", "looking up"],
   ["看向镜头", "looking at viewer"],
   ["看着镜头", "looking at the camera"],
   ["闭眼微笑", "smiling with eyes closed"],
