@@ -90,12 +90,13 @@ pre.json { max-height:420px; overflow:auto; background:#0d0f14; border:1px solid
 <div class=note id=revHint>需要本机 ComfyUI，并已在 ComfyUI 里安装 WD14 Tagger 节点与权重；本页通过本地服务的 /comfy/* 同源代理访问，不需要修改 ComfyUI 的跨域设置。</div>
 </details>
 <details>
-<summary>生成 ComfyUI 工作流并出图（按本机显存档位）</summary>
+<summary>生成 ComfyUI 工作流并出图（按本机显存与模型族）</summary>
 <div class=grid>
-<label>档位<select id=tier><option value=auto>自动（按显存）</option><option value=low>低 · 512</option><option value=mid>中 · 768</option><option value=high>高 · 1024</option><option value=ultra>极高 · 1024+</option></select></label>
+<label>档位<select id=tier><option value=auto>自动（显存 + 模型族）</option><option value=low>低 · 省显存</option><option value=mid>中 · 标准</option><option value=high>高 · 增强</option><option value=ultra>极高 · 最大</option></select></label>
 <label>模型 ckpt_name<input id=ckpt list=ckptList placeholder='连接 ComfyUI 后自动列出本机模型'></label>
 <label>采样器<select id=sampler><option>euler</option></select></label>
 <label>调度器<select id=sched><option>normal</option></select></label>
+<label>VAE<select id=vae><option value=''>（使用模型自带 VAE）</option></select></label>
 <label>宽<input id=w type=number min=64 max=2048 step=64 value=768></label>
 <label>高<input id=h type=number min=64 max=2048 step=64 value=768></label>
 <label>步数<input id=steps type=number min=1 max=150 value=24></label>
@@ -1436,11 +1437,12 @@ var COMFY = {
   models: [],
   samplers: [],
   schedulers: [],
+  vaes: [],
   wd14: '',
   clientId: 'tr_' + Math.random().toString(36).slice(2)
 };
 var REV = { busy:false, file:null, kind:'', tags:[], previewUrl:null, frameUrls:[] };
-var WF = { busy:false, json:null, tier:'auto' };
+var WF = { busy:false, json:null, tier:'auto', meta:null };
 
 function setConn(kind, text, note){
   q('connDot').className = 'dot' + (kind ? ' ' + kind : '');
@@ -1527,9 +1529,19 @@ function loadInfo(cb){
     COMFY.models = nodeList(j, 'CheckpointLoaderSimple', 'ckpt_name');
     COMFY.samplers = nodeList(j, 'KSampler', 'sampler_name');
     COMFY.schedulers = nodeList(j, 'KSampler', 'scheduler');
+    COMFY.vaes = nodeList(j, 'VAELoader', 'vae_name');
     COMFY.wd14 = findWd14(j);
-    fillSelect(q('sampler'), COMFY.samplers, 'dpmpp_2m', 'euler');
-    fillSelect(q('sched'), COMFY.schedulers, 'karras', 'normal');
+    if(COMFY.samplers.length){
+      var prefS = q('sampler').value;
+      if(COMFY.samplers.indexOf(prefS) < 0){ prefS = COMFY.samplers.indexOf('dpmpp_2m') >= 0 ? 'dpmpp_2m' : COMFY.samplers[0]; }
+      fillSelect(q('sampler'), COMFY.samplers, prefS, 'euler');
+    }
+    if(COMFY.schedulers.length){
+      var prefSch = q('sched').value;
+      if(COMFY.schedulers.indexOf(prefSch) < 0){ prefSch = COMFY.schedulers.indexOf('karras') >= 0 ? 'karras' : COMFY.schedulers[0]; }
+      fillSelect(q('sched'), COMFY.schedulers, prefSch, 'normal');
+    }
+    fillVaeSelect();
     var dl = q('ckptList');
     dl.innerHTML = '';
     for(var i = 0; i < COMFY.models.length; i++){
@@ -1537,7 +1549,10 @@ function loadInfo(cb){
       o.value = COMFY.models[i];
       dl.appendChild(o);
     }
-    if(COMFY.models.length && !q('ckpt').value){ q('ckpt').value = COMFY.models[0]; }
+    if(COMFY.models.length && !q('ckpt').value){
+      q('ckpt').value = COMFY.models[0];
+      applyTier(q('tier').value);
+    }
     q('revHint').textContent = COMFY.wd14
       ? ('已检测到反推节点：' + COMFY.wd14 + '（权重列表来自本机 ComfyUI）')
       : '未检测到 WD14 Tagger 节点：请在 ComfyUI 里安装 comfyui-wd14-tagger（含权重）后重启 ComfyUI，再点「重新检测」。';
@@ -1545,14 +1560,62 @@ function loadInfo(cb){
   }).catch(function(e){ cb(e); });
 }
 
-/* ---------- 显存档位：分辨率/步数/cfg/采样器按档位取值，OOM 可降档 ---------- */
-var TIERS = [
-  {id:'low',   name:'低 · 512',    minVram:0,  w:512,  h:512,  steps:20, cfg:7, sampler:'euler',        sched:'normal'},
-  {id:'mid',   name:'中 · 768',    minVram:6,  w:768,  h:768,  steps:24, cfg:7, sampler:'dpmpp_2m',     sched:'karras'},
-  {id:'high',  name:'高 · 1024',   minVram:10, w:1024, h:1024, steps:28, cfg:6, sampler:'dpmpp_2m',     sched:'karras'},
-  {id:'ultra', name:'极高 · 1024+', minVram:16, w:1024, h:1024, steps:32, cfg:6, sampler:'dpmpp_2m_sde', sched:'karras'}
+/* ================= 工作流模板：常量 / 模型族 / 参数档位 =================
+   这里只放纯函数与常量，UI 事件只做取值和展示，便于单独测试。 */
+var ALIGN = 64, MIN_SIDE = 64, MAX_SIDE = 2048;
+var POLL_INTERVAL_MS = 1200, POLL_TIMEOUT_MS = 300000, TAG_TIMEOUT_MS = 180000;
+var TURBO_RE = /turbo|lightning|lcm|hyper|schnell|distilled/i;
+
+/* 节点 ID 与标题只在这里定义，组装函数和结果读取都用同一份 */
+var T2I_NODES = { ckpt:'1', pos:'2', neg:'3', latent:'4', sampler:'5', decode:'6', save:'7', vae:'8' };
+var TAG_NODES = { image:'1', tagger:'2', preview:'3' };
+var NODE_TITLES = {
+  ckpt: 'Checkpoint 加载器',
+  pos: '正向提示词 CLIP',
+  neg: '负向提示词 CLIP',
+  latent: '空白潜空间',
+  sampler: 'KSampler 采样器',
+  decode: 'VAE 解码',
+  save: '保存图像',
+  vae: '独立 VAE',
+  tagImage: '加载待反推图片',
+  tagger: 'WD14 Tagger 反推',
+  tagPreview: '预览反推文本'
+};
+var NODE_LABELS = {
+  CheckpointLoaderSimple: 'Checkpoint 加载器',
+  CLIPTextEncode: '文本编码器',
+  KSampler: 'KSampler 采样器',
+  EmptyLatentImage: '空白潜空间',
+  VAEDecode: 'VAE 解码',
+  SaveImage: '保存图像',
+  LoadImage: '加载图片',
+  VAELoader: 'VAE 加载器',
+  PreviewAny: '预览节点'
+};
+var T2I_REQUIRED = ['CheckpointLoaderSimple', 'CLIPTextEncode', 'KSampler', 'EmptyLatentImage', 'VAEDecode', 'SaveImage'];
+var TAG_REQUIRED = ['LoadImage'];
+
+/* 模型族：决定基准分辨率、步数、CFG；档位再按显存缩放。先匹配具体族，generic 兜底。 */
+var MODEL_FAMILIES = [
+  {id:'flux',  name:'Flux',   re:/(^|[^a-z])flux/i, base:1024, steps:20, cfg:1,   minSide:768,
+   note:'Flux 通常需要 UNETLoader + DualCLIPLoader 专用工作流，当前模板按 Checkpoint 处理，仅适合快速验证'},
+  {id:'sdxl',  name:'SDXL',   re:/(sdxl|sd[_-]?xl|xl[_-]?(base|refiner|turbo)|pony|illustrious|animagine|noobai|juggernaut|realvis|dreamshaper[_-]?xl|playground[_-]?v2|kolors)/i, base:1024, steps:28, cfg:6, minSide:768},
+  {id:'sd21',  name:'SD 2.1', re:/(sd[_-]?2[._-]?1|sd21|768[_-]?v|v2[_-]?1)/i, base:768, steps:24, cfg:7, minSide:512},
+  {id:'sd15',  name:'SD 1.5', re:/(sd[_-]?1[._-]?5|sd15|v1[_-]?5|animefull|anything|majicmix|meinamix|toonify|realistic[_-]?vision|dreamshaper|deliberate|epicrealism)/i, base:512, steps:24, cfg:7, minSide:512},
+  {id:'generic', name:'未识别（按 SD1.5 安全档）', re:/.*/, base:512, steps:24, cfg:7, minSide:512}
 ];
+
+/* 档位：scale 乘在模型族基准边长上，stepsAdd 叠加在族默认步数上 */
+var TIERS = [
+  {id:'low',   name:'低 · 省显存', minVram:0,  scale:0.75, stepsAdd:-4, sampler:'euler',        sched:'normal'},
+  {id:'mid',   name:'中 · 标准',   minVram:6,  scale:1.00, stepsAdd:0,  sampler:'dpmpp_2m',     sched:'karras'},
+  {id:'high',  name:'高 · 增强',   minVram:10, scale:1.25, stepsAdd:4,  sampler:'dpmpp_2m',     sched:'karras'},
+  {id:'ultra', name:'极高 · 最大', minVram:16, scale:1.50, stepsAdd:8,  sampler:'dpmpp_2m_sde', sched:'karras'}
+];
+
 function tierById(id){
+  if(!id || id === 'auto'){ id = autoTierId(); }
   for(var i = 0; i < TIERS.length; i++){ if(TIERS[i].id === id){ return TIERS[i]; } }
   return TIERS[0];
 }
@@ -1566,22 +1629,80 @@ function lowerTierId(id){
   for(var i = 0; i < TIERS.length; i++){ if(TIERS[i].id === cur.id){ idx = i; } }
   return idx > 0 ? TIERS[idx - 1].id : '';
 }
+function modelFamily(ckptName){
+  var n = String(ckptName || '');
+  for(var i = 0; i < MODEL_FAMILIES.length; i++){
+    if(MODEL_FAMILIES[i].re.test(n)){ return MODEL_FAMILIES[i]; }
+  }
+  return MODEL_FAMILIES[MODEL_FAMILIES.length - 1];
+}
+function alignSide(v){
+  var n = parseInt(v, 10);
+  if(!isFinite(n) || n <= 0){ n = 512; }
+  n = Math.round(n / ALIGN) * ALIGN;
+  return clampInt(n, MIN_SIDE, MAX_SIDE, 512);
+}
+function effectiveParams(tierId, ckptName){
+  var tier = tierById(tierId), fam = modelFamily(ckptName);
+  var side = alignSide(Math.max(fam.minSide, fam.base * tier.scale));
+  var steps = clampInt(fam.steps + tier.stepsAdd, 1, 150, fam.steps);
+  var cfg = fam.cfg, turbo = TURBO_RE.test(String(ckptName || ''));
+  if(turbo){ steps = 8; cfg = 1.5; }
+  return {tier:tier, family:fam, width:side, height:side, steps:steps, cfg:cfg, turbo:turbo};
+}
+function tierSummary(p){
+  var vram = COMFY.vramGB ? (' · 显存 ' + COMFY.vramGB.toFixed(1) + ' GB') : '';
+  var warn = p.family.note ? (' · ' + p.family.note) : '';
+  return '档位：' + p.tier.name + ' · 模型族 ' + p.family.name + ' · ' + p.width + '×' + p.height +
+    ' · ' + p.steps + ' 步 · CFG ' + p.cfg + vram + warn;
+}
+function setSelectValue(sel, value){
+  if(!sel || !value){ return; }
+  var opts = sel.options || [], found = false, i;
+  for(i = 0; i < opts.length; i++){ if(opts[i].value === value){ found = true; break; } }
+  if(!found){
+    sel.innerHTML = '';
+    var o = document.createElement('option');
+    o.value = value;
+    o.textContent = value;
+    sel.appendChild(o);
+  }
+  sel.value = value;
+}
+function fillVaeSelect(){
+  var sel = q('vae');
+  if(!sel){ return; }
+  var cur = sel.value || '', i;
+  sel.innerHTML = '';
+  var empty = document.createElement('option');
+  empty.value = '';
+  empty.textContent = '（使用模型自带 VAE）';
+  sel.appendChild(empty);
+  for(i = 0; i < COMFY.vaes.length; i++){
+    var o = document.createElement('option');
+    o.value = COMFY.vaes[i];
+    o.textContent = COMFY.vaes[i];
+    sel.appendChild(o);
+  }
+  sel.value = (cur && COMFY.vaes.indexOf(cur) >= 0) ? cur : '';
+}
 function applyTier(sel){
   var id = (!sel || sel === 'auto') ? autoTierId() : sel;
-  var t = tierById(id);
-  q('w').value = t.w;
-  q('h').value = t.h;
-  q('steps').value = t.steps;
-  q('cfg').value = t.cfg;
-  if(COMFY.samplers.length){ fillSelect(q('sampler'), COMFY.samplers, t.sampler, 'euler'); }
-  if(COMFY.schedulers.length){ fillSelect(q('sched'), COMFY.schedulers, t.sched, 'normal'); }
-  WF.tier = t.id;
-  q('wfStatus').textContent = '档位：' + t.name +
-    (COMFY.vramGB ? ('（本机显存 ' + COMFY.vramGB.toFixed(1) + ' GB → 自动判定 ' + tierById(autoTierId()).name + '）') : '（未读到显存，按低档）');
+  var p = effectiveParams(id, q('ckpt').value);
+  q('w').value = p.width;
+  q('h').value = p.height;
+  q('steps').value = p.steps;
+  q('cfg').value = p.cfg;
+  if(COMFY.samplers.length){ fillSelect(q('sampler'), COMFY.samplers, p.tier.sampler, 'euler'); }
+  else { setSelectValue(q('sampler'), p.tier.sampler); }
+  if(COMFY.schedulers.length){ fillSelect(q('sched'), COMFY.schedulers, p.tier.sched, 'normal'); }
+  else { setSelectValue(q('sched'), p.tier.sched); }
+  WF.tier = p.tier.id;
+  q('wfStatus').textContent = tierSummary(p);
 }
 
-/* ---------- API 格式工作流组装 ---------- */
-function apiNode(cls, inputs){
+/* ---------- API 格式节点与工作流组装 ---------- */
+function apiNode(cls, inputs, title){
   var out = {}, keys = Object.keys(inputs);
   for(var i = 0; i < keys.length; i++){
     var k = keys[i], v = inputs[k];
@@ -1589,14 +1710,77 @@ function apiNode(cls, inputs){
     var isLink = (v instanceof Array) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'number';
     out[k] = ((v instanceof Array) && !isLink) ? {'__value__': v} : v;
   }
-  return {class_type: cls, inputs: out};
+  return {class_type: cls, inputs: out, _meta: {title: title || cls}};
+}
+function pickCkpt(){
+  var v = q('ckpt').value.trim();
+  if(!v && COMFY.models.length){ v = COMFY.models[0]; q('ckpt').value = v; }
+  return v;
+}
+function pickListValue(sel, list, preferred, fallback){
+  var v = sel ? sel.value : '';
+  if(v){ return v; }
+  if(list && list.length){ return list.indexOf(preferred) >= 0 ? preferred : list[0]; }
+  return fallback;
+}
+function defaultNegative(pos){
+  var custom = negTemplate(pos);
+  return String(custom || '').trim() || DEFAULT_NEG;
+}
+function buildTxt2Img(){
+  ensureTranslation();
+  var pos = q('pos').textContent.trim() || 'masterpiece, best quality';
+  var neg = q('neg').textContent.trim() || defaultNegative(pos);
+  var ckpt = pickCkpt();
+  var p = effectiveParams(WF.tier, ckpt);
+  var seedRaw = q('seed').value;
+  var seed = (String(seedRaw).trim() === '' || !isFinite(parseInt(seedRaw, 10))) ? Math.floor(Math.random() * 2147483647) : clampInt(seedRaw, 0, 4294967295, 0);
+  q('seed').value = seed;
+  var w = alignSide(q('w').value || p.width);
+  var h = alignSide(q('h').value || p.height);
+  q('w').value = w;
+  q('h').value = h;
+  var steps = clampInt(q('steps').value, 1, 150, p.steps);
+  var cfg = parseFloat(q('cfg').value);
+  if(!isFinite(cfg)){ cfg = p.cfg; }
+  var sampler = pickListValue(q('sampler'), COMFY.samplers, p.tier.sampler, 'euler');
+  var sched = pickListValue(q('sched'), COMFY.schedulers, p.tier.sched, 'normal');
+  var vaeName = q('vae') ? q('vae').value : '';
+  var useVae = !!(vaeName && COMFY.info && COMFY.info.VAELoader);
+  var wf = {};
+  wf[T2I_NODES.ckpt] = apiNode('CheckpointLoaderSimple', {ckpt_name: ckpt}, NODE_TITLES.ckpt);
+  wf[T2I_NODES.pos] = apiNode('CLIPTextEncode', {text: pos, clip:[T2I_NODES.ckpt, 1]}, NODE_TITLES.pos);
+  wf[T2I_NODES.neg] = apiNode('CLIPTextEncode', {text: neg, clip:[T2I_NODES.ckpt, 1]}, NODE_TITLES.neg);
+  wf[T2I_NODES.latent] = apiNode('EmptyLatentImage', {width: w, height: h, batch_size: 1}, NODE_TITLES.latent);
+  // seed 之后的 control_after_generate 只是界面控件，API 格式里不写
+  wf[T2I_NODES.sampler] = apiNode('KSampler', {
+    seed: seed,
+    steps: steps,
+    cfg: cfg,
+    sampler_name: sampler,
+    scheduler: sched,
+    denoise: 1,
+    model: [T2I_NODES.ckpt, 0],
+    positive: [T2I_NODES.pos, 0],
+    negative: [T2I_NODES.neg, 0],
+    latent_image: [T2I_NODES.latent, 0]
+  }, NODE_TITLES.sampler);
+  wf[T2I_NODES.decode] = apiNode('VAEDecode', {
+    samples: [T2I_NODES.sampler, 0],
+    vae: useVae ? [T2I_NODES.vae, 0] : [T2I_NODES.ckpt, 2]
+  }, NODE_TITLES.decode);
+  wf[T2I_NODES.save] = apiNode('SaveImage', {filename_prefix: 'comfy_translator', images:[T2I_NODES.decode, 0]}, NODE_TITLES.save);
+  if(useVae){ wf[T2I_NODES.vae] = apiNode('VAELoader', {vae_name: vaeName}, NODE_TITLES.vae); }
+  WF.meta = {tier:p.tier, family:p.family, width:w, height:h, steps:steps, cfg:cfg, sampler:sampler, scheduler:sched, vae:useVae ? vaeName : ''};
+  return wf;
 }
 function buildTagWorkflow(imageName){
   var cls = COMFY.wd14;
+  if(!cls){ return {ok:false, error:'未检测到 WD14 Tagger 节点：请安装 comfyui-wd14-tagger（含权重）后重启 ComfyUI'}; }
   var def = (COMFY.info && COMFY.info[cls]) || {};
   var req = (def.input && def.input.required) || {};
   var names = Object.keys(req);
-  var tin = {image:['1', 0]};
+  var tin = {image:[TAG_NODES.image, 0]};
   for(var i = 0; i < names.length; i++){
     var n = names[i];
     if(n === 'image'){ continue; }
@@ -1618,43 +1802,14 @@ function buildTagWorkflow(imageName){
   }
   var outs = def.output || [], slot = 0;
   for(var k = 0; k < outs.length; k++){ if(outs[k] === 'STRING'){ slot = k; break; } }
+  var withPreview = !!(outs.length && COMFY.info && COMFY.info['PreviewAny']);
   var wf = {};
-  wf['1'] = apiNode('LoadImage', {image: imageName});
-  wf['2'] = apiNode(cls, tin);
-  if(COMFY.info && COMFY.info['PreviewAny']){ wf['3'] = apiNode('PreviewAny', {source:['2', slot]}); }
-  return wf;
-}
-function buildTxt2Img(){
-  ensureTranslation();
-  var pos = q('pos').textContent.trim() || 'masterpiece, best quality';
-  var neg = q('neg').textContent.trim() || dynamicNegative(pos);
-  var ckpt = q('ckpt').value.trim();
-  var seedRaw = q('seed').value;
-  var seed = (String(seedRaw).trim() === '' || !isFinite(parseInt(seedRaw, 10))) ? Math.floor(Math.random() * 2147483647) : clampInt(seedRaw, 0, 4294967295, 0);
-  q('seed').value = seed;
-  var w = Math.round(clampInt(q('w').value, 64, 2048, 768) / 8) * 8;
-  var h = Math.round(clampInt(q('h').value, 64, 2048, 768) / 8) * 8;
-  var wf = {};
-  wf['1'] = apiNode('CheckpointLoaderSimple', {ckpt_name: ckpt});
-  wf['2'] = apiNode('CLIPTextEncode', {text: pos, clip:['1', 1]});
-  wf['3'] = apiNode('CLIPTextEncode', {text: neg, clip:['1', 1]});
-  wf['4'] = apiNode('EmptyLatentImage', {width: w, height: h, batch_size: 1});
-  // seed 之后的 control_after_generate 只是界面控件，API 格式里不写
-  wf['5'] = apiNode('KSampler', {
-    seed: seed,
-    steps: clampInt(q('steps').value, 1, 150, 24),
-    cfg: parseFloat(q('cfg').value) || 7,
-    sampler_name: q('sampler').value || 'euler',
-    scheduler: q('sched').value || 'normal',
-    denoise: 1,
-    model: ['1', 0],
-    positive: ['2', 0],
-    negative: ['3', 0],
-    latent_image: ['4', 0]
-  });
-  wf['6'] = apiNode('VAEDecode', {samples:['5', 0], vae:['1', 2]});
-  wf['7'] = apiNode('SaveImage', {filename_prefix: 'comfy_translator', images:['6', 0]});
-  return wf;
+  wf[TAG_NODES.image] = apiNode('LoadImage', {image: imageName}, NODE_TITLES.tagImage);
+  wf[TAG_NODES.tagger] = apiNode(cls, tin, NODE_TITLES.tagger);
+  if(withPreview){
+    wf[TAG_NODES.preview] = apiNode('PreviewAny', {source:[TAG_NODES.tagger, slot]}, NODE_TITLES.tagPreview);
+  }
+  return {ok:true, wf:wf, nodeId:TAG_NODES.tagger, previewId:withPreview ? TAG_NODES.preview : '', slot:slot};
 }
 function ensureTranslation(){
   var src = q('src').value.trim();
@@ -1668,6 +1823,61 @@ function clampInt(v, lo, hi, dflt){
   var n = parseInt(v, 10);
   if(!isFinite(n)){ n = dflt; }
   return Math.min(hi, Math.max(lo, n));
+}
+function nodeLabel(cls){ return NODE_LABELS[cls] || cls; }
+function findNodeByClass(wf, cls){
+  var ids = Object.keys(wf || {});
+  for(var i = 0; i < ids.length; i++){ if(wf[ids[i]] && wf[ids[i]].class_type === cls){ return ids[i]; } }
+  return '';
+}
+function uniq(list){
+  var out = [], seen = {}, i;
+  for(i = 0; i < list.length; i++){ if(!seen[list[i]]){ seen[list[i]] = 1; out.push(list[i]); } }
+  return out;
+}
+/* 提交前的结构校验：连线目标、关键节点、模型/采样器/调度器/VAE 是否在本机列表里 */
+function workflowErrors(wf, kind){
+  var errors = [], warnings = [], ids = Object.keys(wf || {});
+  if(!ids.length){ return {errors:['工作流为空：没有可提交的节点'], warnings:warnings}; }
+  var i, k, keys, node, id, v;
+  for(i = 0; i < ids.length; i++){
+    id = ids[i];
+    node = wf[id] || {};
+    if(!node.class_type){ errors.push('节点 ' + id + ' 缺少 class_type'); continue; }
+    if(!node.inputs || typeof node.inputs !== 'object'){ errors.push('节点 ' + id + '（' + node.class_type + '）缺少 inputs'); continue; }
+    keys = Object.keys(node.inputs);
+    for(k = 0; k < keys.length; k++){
+      v = node.inputs[keys[k]];
+      if(v instanceof Array && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'number'){
+        if(ids.indexOf(v[0]) < 0){ errors.push('节点 ' + id + ' 的 ' + keys[k] + ' 指向不存在的节点 ' + v[0]); }
+      }
+    }
+    if(COMFY.info && !COMFY.info[node.class_type] && node.class_type !== COMFY.wd14){
+      errors.push('本机 ComfyUI 没有节点 ' + node.class_type + '（' + nodeLabel(node.class_type) + '），请安装后重启 ComfyUI');
+    }
+  }
+  var need = (kind === 'tag') ? TAG_REQUIRED : T2I_REQUIRED;
+  for(i = 0; i < need.length; i++){
+    if(!findNodeByClass(wf, need[i])){ errors.push('缺少关键节点：' + nodeLabel(need[i]) + '（' + need[i] + '）'); }
+  }
+  if(kind === 'tag'){
+    if(!COMFY.wd14){ errors.push('未检测到 WD14 Tagger 节点：请安装 comfyui-wd14-tagger（含权重）后重启 ComfyUI'); }
+  } else {
+    var ckpt = wf[T2I_NODES.ckpt] && wf[T2I_NODES.ckpt].inputs ? wf[T2I_NODES.ckpt].inputs.ckpt_name : '';
+    if(!ckpt){ errors.push('未选择模型：ckpt_name 为空，请连接 ComfyUI 后选择本机模型'); }
+    else if(COMFY.models.length && COMFY.models.indexOf(ckpt) < 0){ errors.push('模型不在本机列表：' + ckpt + '，请重新选择'); }
+    var ks = wf[T2I_NODES.sampler] && wf[T2I_NODES.sampler].inputs;
+    if(ks){
+      if(COMFY.samplers.length && COMFY.samplers.indexOf(ks.sampler_name) < 0){ errors.push('采样器不可用：' + ks.sampler_name + '，请从本机列表选择'); }
+      if(COMFY.schedulers.length && COMFY.schedulers.indexOf(ks.scheduler) < 0){ errors.push('调度器不可用：' + ks.scheduler + '，请从本机列表选择'); }
+    }
+    if(COMFY.info && wf[T2I_NODES.vae]){
+      var vn = wf[T2I_NODES.vae].inputs.vae_name;
+      if(COMFY.vaes.length && COMFY.vaes.indexOf(vn) < 0){ errors.push('VAE 不可用：' + vn + '，请从本机列表选择'); }
+    }
+  }
+  if(!COMFY.info){ warnings.push('未读取到 /object_info，已跳过节点/模型可用性校验（结构校验通过）'); }
+  return {errors:uniq(errors), warnings:uniq(warnings)};
 }
 
 /* ---------- 提交 / 轮询（只用 /history/{id}，不引入 WebSocket） ---------- */
@@ -1730,7 +1940,7 @@ function pollHistory(id, timeoutMs, onTick, cb){
       .then(function(r){ return r.json(); })
       .then(function(j){
         var entry = j && j[id];
-        if(!entry){ setTimeout(tick, 1200); return; }
+        if(!entry){ setTimeout(tick, POLL_INTERVAL_MS); return; }
         var st = entry.status || {};
         if(st.status_str === 'error'){
           cb({text:'执行失败：' + statusMessage(st), oom: isOOM(JSON.stringify(st)), entry: entry});
@@ -1744,7 +1954,7 @@ function pollHistory(id, timeoutMs, onTick, cb){
           cb(null, entry);
           return;
         }
-        setTimeout(tick, 1200);
+        setTimeout(tick, POLL_INTERVAL_MS);
       })
       .catch(function(e){ cb({text:'轮询失败：' + e.message}); });
   }
@@ -1773,25 +1983,37 @@ function cleanTags(s){
   });
   return out;
 }
-function extractTagText(entry, skipId){
+function outputStrings(entry, nodeId){
   var outs = (entry && entry.outputs) || {};
-  var ids = Object.keys(outs);
+  var acc = [];
+  if(nodeId && outs[nodeId]){ collectStrings(outs[nodeId], acc); }
+  return acc;
+}
+function pickTagString(acc){
   var withComma = '', plain = '';
-  for(var i = 0; i < ids.length; i++){
-    if(ids[i] === skipId){ continue; }
-    var acc = [];
-    collectStrings(outs[ids[i]], acc);
-    for(var j = 0; j < acc.length; j++){
-      var s = acc[j].trim();
-      if(!s || /\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(s)){ continue; }
-      if(s.indexOf(',') >= 0){
-        if(s.length > withComma.length){ withComma = s; }
-      } else if(s.length > 3 && s.length > plain.length){
-        plain = s;
-      }
+  for(var j = 0; j < acc.length; j++){
+    var s = String(acc[j] || '').trim();
+    if(!s || /\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(s)){ continue; }
+    if(s.indexOf(',') >= 0){
+      if(s.length > withComma.length){ withComma = s; }
+    } else if(s.length > 3 && s.length > plain.length){
+      plain = s;
     }
   }
   return withComma || plain;
+}
+/* 优先读 WD14 节点自己的输出；自定义节点结构不同时再扫描其它输出，预览节点不参与 */
+function extractTagText(entry, nodeId, previewId){
+  var text = pickTagString(outputStrings(entry, nodeId));
+  if(text){ return text; }
+  var outs = (entry && entry.outputs) || {};
+  var ids = Object.keys(outs), i;
+  for(i = 0; i < ids.length; i++){
+    if(ids[i] === nodeId || ids[i] === previewId){ continue; }
+    text = pickTagString(outputStrings(entry, ids[i]));
+    if(text){ return text; }
+  }
+  return '';
 }
 
 /* ---------- 上传 / 单张识别 ---------- */
@@ -1811,12 +2033,15 @@ function uploadImage(blob, filename, cb, err){
 }
 function tagImage(blob, filename, cb){
   uploadImage(blob, filename, function(name){
-    var wf = buildTagWorkflow(name);
-    submitPrompt(wf, function(e, res){
+    var built = buildTagWorkflow(name);
+    if(!built.ok){ cb(built.error || '反推工作流组装失败'); return; }
+    var check = workflowErrors(built.wf, 'tag');
+    if(check.errors.length){ cb('反推工作流校验未通过：' + check.errors.join('；')); return; }
+    submitPrompt(built.wf, function(e, res){
       if(e){ cb(e.text || '提交失败'); return; }
-      pollHistory(res.prompt_id, 180000, null, function(pe, entry){
+      pollHistory(res.prompt_id, TAG_TIMEOUT_MS, null, function(pe, entry){
         if(pe){ cb(pe.text || '识别失败'); return; }
-        cb(null, extractTagText(entry, '3'));
+        cb(null, extractTagText(entry, built.nodeId, built.previewId));
       });
     });
   }, function(msg){ cb(msg); });
@@ -2104,7 +2329,11 @@ function retryLower(tierId, why){
   runSubmit(wf, tierById(lower).id, true);
 }
 function runSubmit(wf, tierId, retried){
-  q('wfStatus').textContent = '已提交，等待 ComfyUI 执行…';
+  var check = workflowErrors(wf, 't2i');
+  if(check.errors.length){ finishSubmit('工作流校验未通过：' + check.errors.join('；')); return; }
+  q('wfStatus').textContent = check.warnings.length
+    ? ('校验提示：' + check.warnings.join('；') + '；已提交，等待 ComfyUI 执行…')
+    : '已提交，等待 ComfyUI 执行…';
   submitPrompt(wf, function(err, res){
     if(err){
       if(err.oom && !retried){ retryLower(tierId, err.text); return; }
@@ -2113,7 +2342,7 @@ function runSubmit(wf, tierId, retried){
     }
     var pid = res.prompt_id;
     q('wfStatus').textContent = '排队中（prompt_id ' + pid.slice(0, 8) + '…），轮询 /history…';
-    pollHistory(pid, 300000, function(sec){
+    pollHistory(pid, POLL_TIMEOUT_MS, function(sec){
       q('wfStatus').textContent = '生成中… ' + sec + 's（prompt_id ' + pid.slice(0, 8) + '…）';
     }, function(perr, entry){
       if(perr){
@@ -2179,13 +2408,19 @@ q('mergeBtn').onclick = function(){
   q('neg').textContent = negTemplate(merged);
   q('mergeNote').textContent = add.length ? ('已合并 ' + add.length + ' 个新标签（负向提示词已同步更新）') : '这些标签已在正向提示词里';
 };
+q('ckpt').onchange = function(){ applyTier(q('tier').value); WF.json = null; };
 q('tier').onchange = function(){ applyTier(this.value); WF.json = null; };
 q('wfBuild').onclick = function(){
   var wf = buildTxt2Img();
   WF.json = wf;
   q('wfJson').textContent = JSON.stringify(wf, null, 2);
-  q('wfStatus').textContent = '已生成 API 格式工作流（' + Object.keys(wf).length + ' 个节点）：可直接 POST /prompt，也能被 ComfyUI 前端加载。' +
-    (q('ckpt').value.trim() ? '' : ' 注意：模型名为空，请先连接本机 ComfyUI 选择模型。');
+  var check = workflowErrors(wf, 't2i'), note = [];
+  if(WF.meta){ note.push(WF.meta.family.name + ' · ' + WF.meta.width + '×' + WF.meta.height + ' · ' + WF.meta.steps + ' 步 · CFG ' + WF.meta.cfg); }
+  if(!q('ckpt').value.trim()){ note.push('模型名为空，连接 ComfyUI 后请选择本机模型'); }
+  if(check.warnings.length){ note.push(check.warnings.join('；')); }
+  if(check.errors.length){ note.push('待修正：' + check.errors.join('；')); }
+  q('wfStatus').textContent = '已生成 API 格式工作流（' + Object.keys(wf).length + ' 个节点）' +
+    (note.length ? '：' + note.join(' · ') : '') + '。可直接 POST /prompt；节点带 _meta.title，也便于在 ComfyUI 前端对照。';
 };
 q('wfCopy').onclick = function(){
   if(!WF.json){ q('wfStatus').textContent = '请先生成工作流'; return; }
@@ -2208,14 +2443,23 @@ q('wfSubmit').onclick = function(){
   if(WF.busy){ return; }
   if(!COMFY.online){ q('wfStatus').textContent = '需要本机服务：运行 python translator.py 后访问 http://127.0.0.1:8000'; return; }
   if(!q('ckpt').value.trim()){ q('wfStatus').textContent = '请先选择模型（连接 ComfyUI 后下拉里是本机已装模型）'; return; }
-  ensureTranslation();
   WF.busy = true;
   q('wfSubmit').disabled = true;
   q('wfOut').innerHTML = '';
-  var wf = buildTxt2Img();
-  WF.json = wf;
-  q('wfJson').textContent = JSON.stringify(wf, null, 2);
-  runSubmit(wf, WF.tier, false);
+  q('wfStatus').textContent = '读取本机节点与模型列表…';
+  loadInfo(function(err){
+    if(err){
+      WF.busy = false;
+      q('wfSubmit').disabled = !COMFY.online;
+      q('wfStatus').textContent = '读取本机 /object_info 失败：' + (err.message || err) + '。可先点「重新检测」再试。';
+      return;
+    }
+    ensureTranslation();
+    var wf = buildTxt2Img();
+    WF.json = wf;
+    q('wfJson').textContent = JSON.stringify(wf, null, 2);
+    runSubmit(wf, WF.tier, false);
+  });
 };
 
 q('seed').value = Math.floor(Math.random() * 1000000000);
