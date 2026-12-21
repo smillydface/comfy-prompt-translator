@@ -74,6 +74,14 @@ table.sbtable { border-collapse:collapse; min-width:1180px; width:100%; font-siz
 #sbModels li { margin:3px 0; }
 #sbModels code { color:#d8a7ff; word-break:break-all; }
 #sbModels a { color:var(--accent); }
+/* 三个主入口：翻译 / 反推 / 小说分镜 */
+#autoPick { color:var(--dim); font-size:12px; margin:0 0 10px; }
+.tabs { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px; }
+.tab { background:transparent; border:1px solid var(--line); color:var(--dim); border-radius:999px; padding:7px 18px; font-size:14px; cursor:pointer; }
+.tab.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+.pane { display:none; }
+.pane.active { display:block; }
+.hint.ok { color:#7ee787; }
 </style>
 </head>
 <body>
@@ -81,9 +89,16 @@ table.sbtable { border-collapse:collapse; min-width:1180px; width:100%; font-siz
 <h1>ComfyUI 离线提示词翻译器</h1>
 <div class=sub>中文想法 → 英文正向/负向提示词 · 图片/视频反推标签 · 按本机硬件生成 API 工作流并直连 ComfyUI · 无审核无过滤</div>
 <div class=conn>
-<div class=connrow><span class=dot id=connDot></span><span id=connText>正在检测本地服务…</span><button class=ghost id=connRetry>重新检测</button></div>
+<div class=connrow><span class=dot id=connDot></span><span id=connText>正在检测本地服务…</span><button class=ghost id=connRetry>立即重试</button></div>
 <div class=note id=connNote></div>
 </div>
+<div id=autoPick>正在自动检测本机 ComfyUI 与模型…</div>
+<nav class=tabs>
+<button class='tab active' id=tabTr>翻译</button>
+<button class=tab id=tabRev>图片 / 视频反推</button>
+<button class=tab id=tabSb>小说分镜</button>
+</nav>
+<section id=paneTr class='pane active'>
 <label>中文想法（逗号/句号分隔的标签或整句描述均可，支持长句）</label>
 <textarea id=src rows=6 placeholder='例如：一个穿着白色连衣裙的可爱女孩，长发，蓝色眼睛，微笑，站在樱花树下，阳光，柔光，电影感'></textarea>
 <div class=row><label style='margin:0'><input type=checkbox id=useOnline> 未命中词用网络词典补翻（MyMemory 免费翻译接口，默认关闭；勾选后仅未命中词联网查询）</label></div>
@@ -93,26 +108,46 @@ table.sbtable { border-collapse:collapse; min-width:1180px; width:100%; font-siz
 <div class='box neg'><h2><span>负向提示词 negative</span><button class=ghost id=copyNeg>复制</button></h2><pre id=neg></pre></div>
 </div>
 <div id=unk style='margin-top:12px'></div>
-<details>
-<summary>小说 → 分镜 → 视频工作流（导出 JSON，不直接执行视频）</summary>
+</section>
+<section id=paneRev class=pane>
+<div class=row>
+<label class=filebtn>选择图片<input type=file id=imgFile accept='image/*'></label>
+<label class=filebtn>选择视频<input type=file id=vidFile accept='video/*'></label>
+<label style='margin:0;font-size:13px'>视频抽帧 <select id=frameCount style='width:auto;display:inline-block'><option>4</option><option selected>6</option><option>8</option></select></label>
+<button id=revRun disabled>重新反推</button>
+<span id=revStatus class=hint></span>
+</div>
+<div id=revPreview class=thumbs></div>
+<div class=out id=revOut style='display:none'>
+<div class=box><h2><span>原翻译结果</span></h2><pre id=revPos></pre></div>
+<div class=box><h2><span>反推标签（勾选后合并）</span><button class=ghost id=copyTags>复制全部</button></h2><div id=revTags class=taglist></div></div>
+</div>
+<div class=row><button class=ghost id=mergeBtn disabled>合并勾选标签到正向提示词</button><span id=mergeNote class=hint></span></div>
+<div class=note id=revHint>需要本机 ComfyUI，并已在 ComfyUI 里安装 WD14 Tagger 节点与权重；本页通过本地服务的 /comfy/* 同源代理访问，不需要修改 ComfyUI 的跨域设置。</div>
+</section>
+<section id=paneSb class=pane>
 <label>小说原文（可粘贴整章/整本；自动按章节标题与段落分块，每块 ≤3000 字）</label>
-<textarea id=sbText rows=8 placeholder='把整章或整本小说粘贴到这里，例如：第一章 雨夜……也可以选择 .txt 文件读入。'></textarea>
+<textarea id=sbText rows=10 placeholder='把整章或整本小说粘贴到这里，例如：第一章 雨夜……也可以选择 .txt 文件读入。'></textarea>
 <div class=row>
 <label class=filebtn>选择 .txt<input type=file id=sbFile accept='.txt,text/plain'></label>
-<label style='margin:0;font-size:13px'>分辨率 <select id=sbRes style='width:auto;display:inline-block'><option value=832x480 selected>832x480（480p 横屏）</option><option value=480x832>480x832（480p 竖屏）</option></select></label>
-<label style='margin:0;font-size:13px'>模型覆盖 <input id=sbModel placeholder='留空＝使用后端配置'></label>
-</div>
-<div class=row>
 <button id=sbRun>生成分镜</button>
-<button class=ghost id=sbCsv disabled>导出 CSV</button>
-<button class=ghost id=sbMd disabled>导出 Markdown</button>
-<button class=ghost id=sbWfAll disabled>全部工作流 ZIP</button>
+<button class=ghost id=sbWfAll disabled>导出全部工作流 ZIP</button>
 <span id=sbSource class=sbsrc></span>
 </div>
 <div class=hint id=sbStatus></div>
-<div class=hint id=sbModelHint></div>
+<div class=hint id=wanHint>正在检测视频模型…</div>
 <div class=note id=sbChunkNote></div>
 <div id=sbTable class=sbwrap></div>
+</section>
+<details id=advSettings>
+<summary>高级设置（分辨率、步数、CFG、种子、采样器、词典、负面模板）</summary>
+<b>分镜视频参数</b>
+<div class=grid>
+<label>分辨率<select id=sbRes><option value=832x480 selected>832x480（480p 横屏）</option><option value=480x832>480x832（480p 竖屏）</option></select></label>
+<label>模型覆盖<input id=sbModel placeholder='留空＝使用后端配置'></label>
+</div>
+<div class=hint id=sbModelHint></div>
+<div class=row><button class=ghost id=sbCsv disabled>导出 CSV</button><button class=ghost id=sbMd disabled>导出 Markdown</button></div>
 <div class=hint id=sbWfStatus>生成分镜后，点表格最后一列的「复制」或「下载」可查看单个镜头的 WAN 2.1 工作流 JSON。</div>
 <pre id=sbWfJson class=json></pre>
 <div id=sbModels class=note>
@@ -124,32 +159,13 @@ table.sbtable { border-collapse:collapse; min-width:1180px; width:100%; font-siz
 </ul>
 显存建议：8G 显存用 480p、2–4 秒、batch 1；显存吃紧时启动 ComfyUI 加 <code>--lowvram</code>；4 秒 65 帧在 8G 上可能偏紧，可先出 2–3 秒。分镜表可直接编辑，改完再复制/下载对应镜头的工作流。
 </div>
-</details>
-<details>
-<summary>图片 / 视频反推提示词（WD14 Tagger，走本机 ComfyUI）</summary>
-<div class=row>
-<label class=filebtn>选择图片<input type=file id=imgFile accept='image/*'></label>
-<label class=filebtn>选择视频<input type=file id=vidFile accept='video/*'></label>
-<label style='margin:0;font-size:13px'>视频抽帧 <select id=frameCount style='width:auto;display:inline-block'><option>4</option><option selected>6</option><option>8</option></select></label>
-<button id=revRun disabled>开始反推</button>
-<span id=revStatus class=hint></span>
-</div>
-<div id=revPreview class=thumbs></div>
-<div class=out id=revOut style='display:none'>
-<div class=box><h2><span>原翻译结果</span></h2><pre id=revPos></pre></div>
-<div class=box><h2><span>反推标签（勾选后合并）</span><button class=ghost id=copyTags>复制全部</button></h2><div id=revTags class=taglist></div></div>
-</div>
-<div class=row><button class=ghost id=mergeBtn disabled>合并勾选标签到正向提示词</button><span id=mergeNote class=hint></span></div>
-<div class=note id=revHint>需要本机 ComfyUI，并已在 ComfyUI 里安装 WD14 Tagger 节点与权重；本页通过本地服务的 /comfy/* 同源代理访问，不需要修改 ComfyUI 的跨域设置。</div>
-</details>
-<details>
-<summary>生成 ComfyUI 工作流并出图（按本机显存与模型族）</summary>
+<b>图像工作流（可选）</b>
 <div class=grid>
 <label>档位<select id=tier><option value=auto>自动（显存 + 模型族）</option><option value=low>低 · 省显存</option><option value=mid>中 · 标准</option><option value=high>高 · 增强</option><option value=ultra>极高 · 最大</option></select></label>
 <label>模型 ckpt_name<input id=ckpt list=ckptList placeholder='连接 ComfyUI 后自动列出本机模型'></label>
 <label>采样器<select id=sampler><option>euler</option></select></label>
 <label>调度器<select id=sched><option>normal</option></select></label>
-<label>VAE<select id=vae><option value=''>（使用模型自带 VAE）</option></select></label>
+<label>VAE<select id=vae><option value=''>（自动：使用模型自带 VAE）</option></select></label>
 <label>宽<input id=w type=number min=64 max=2048 step=64 value=768></label>
 <label>高<input id=h type=number min=64 max=2048 step=64 value=768></label>
 <label>步数<input id=steps type=number min=1 max=150 value=24></label>
@@ -161,7 +177,6 @@ table.sbtable { border-collapse:collapse; min-width:1180px; width:100%; font-siz
 <div class=hint id=wfStatus></div>
 <pre id=wfJson class=json></pre>
 <div id=wfOut class=thumbs></div>
-</details>
 <details>
 <summary>自定义词典（每行一条：中文 = 英文，可覆盖内置词典；保存在本浏览器）</summary>
 <textarea id=dict rows=8></textarea>
@@ -173,6 +188,7 @@ table.sbtable { border-collapse:collapse; min-width:1180px; width:100%; font-siz
 <div class=row><button class=ghost id=saveNeg>保存模板</button><button class=ghost id=resetNeg>恢复默认</button><span id=negStatus class=hint></span></div>
 </details>
 <div class=note>说明：翻译用的规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存，默认完全离线、不向任何服务器发送任何文本。负面提示词会按正面内容自动匹配（人物/风景/动物等类别），模板留空即可。「未命中词用网络词典补翻」默认关闭；只有手动勾选后，词典里没有的词才会发给 MyMemory 免费翻译接口（api.mymemory.translated.net）查询英文翻译。图片/视频反推与出图需要在本机运行 python translator.py 后访问 http://127.0.0.1:8000（页面通过 /comfy/* 同源代理连本机 ComfyUI）；双击打开或部署在 GitHub Pages 时仅保留翻译与工作流生成、复制、下载，连机入口会自动禁用。代码中无任何审核或过滤逻辑。</div>
+</details>
 </div>
 <script>
 var DICT = [
@@ -1485,6 +1501,9 @@ q('negTpl').value = lsGet('negTpl') || '';
 var COMFY = {
   mode: 'unknown',
   online: false,
+  probing: false,
+  retryMs: 4000,
+  retryTimer: null,
   vramGB: 0,
   info: null,
   models: [],
@@ -1492,32 +1511,169 @@ var COMFY = {
   schedulers: [],
   vaes: [],
   wd14: '',
+  wan: {ok:false, unet:'', clip:'', vae:'', sampler:'uni_pc', scheduler:'simple', missing:[], missingNodes:[]},
   clientId: 'tr_' + Math.random().toString(36).slice(2)
 };
-var REV = { busy:false, file:null, kind:'', tags:[], previewUrl:null, frameUrls:[] };
+var REV = { busy:false, file:null, kind:'', tags:[], previewUrl:null, frameUrls:[], autoPending:false };
 var WF = { busy:false, json:null, tier:'auto', meta:null };
 
+/* 所有异常统一成一句中文人话：去换行、去英文前缀、去堆栈、截断 */
+function humanError(msg){
+  var s = String(msg === undefined || msg === null ? '' : msg);
+  s = s.replace(/\r\n|\r|\n/g, ' ').replace(/\s+/g, ' ');
+  s = s.replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  s = s.replace(/^[A-Za-z_.]*(Error|Exception)\s*:\s*/i, '');
+  s = s.replace(/\s+at\s+\S[\s\S]*$/i, '');
+  if(/failed to fetch|networkerror|network error|load failed|fetch failed/i.test(s)){
+    s = '无法连接本地服务，请确认 translator.py 正在运行';
+  } else if(/timeout|timed out|超时/i.test(s)){
+    s = '请求超时，请稍后重试';
+  }
+  s = s.replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  if(s.length > 140){ s = s.slice(0, 137) + '…'; }
+  return s || '操作失败，请稍后重试';
+}
+
+/* ---------- WAN 2.1 视频模型自动选型（缺啥说啥） ---------- */
+var WAN_PICK = {unet:'wan2.1_t2v_1.3B_fp16.safetensors', clip:'umt5_xxl_fp8_e4m3fn_scaled.safetensors', vae:'wan_2.1_vae.safetensors'};
+var WAN_DIR = {unet:'ComfyUI/models/diffusion_models/', clip:'ComfyUI/models/text_encoders/', vae:'ComfyUI/models/vae/'};
+var WAN_REQ_NODES = ['UNETLoader', 'CLIPLoader', 'VAELoader', 'ModelSamplingSD3', 'EmptyHunyuanLatentVideo', 'SaveWEBM', 'KSampler'];
+
+function pickByRe(list, exact, re){
+  var i;
+  for(i = 0; i < list.length; i++){ if(String(list[i]) === exact){ return String(list[i]); } }
+  for(i = 0; i < list.length; i++){ if(re.test(String(list[i]))){ return String(list[i]); } }
+  return '';
+}
+function pickPreferred(list, prefs){
+  var i, j;
+  for(i = 0; i < prefs.length; i++){
+    for(j = 0; j < list.length; j++){ if(String(list[j]) === prefs[i]){ return prefs[i]; } }
+  }
+  return list.length ? String(list[0]) : prefs[0];
+}
+function detectWan(info){
+  var wan = {ok:false, unet:'', clip:'', vae:'', sampler:'uni_pc', scheduler:'simple', missing:[], missingNodes:[]};
+  info = info || {};
+  var unets = nodeList(info, 'UNETLoader', 'unet_name');
+  var clips = nodeList(info, 'CLIPLoader', 'clip_name');
+  var vaes = nodeList(info, 'VAELoader', 'vae_name');
+  var samplers = nodeList(info, 'KSampler', 'sampler_name');
+  var scheds = nodeList(info, 'KSampler', 'scheduler');
+  wan.unet = pickByRe(unets, WAN_PICK.unet, /wan.*t2v.*1[._-]?3b.*\.safetensors/i);
+  wan.clip = pickByRe(clips, WAN_PICK.clip, /umt5.*\.safetensors/i);
+  wan.vae = pickByRe(vaes, WAN_PICK.vae, /wan.*vae.*\.safetensors/i);
+  wan.sampler = pickPreferred(samplers.length ? samplers : ['uni_pc'], ['uni_pc', 'euler']);
+  wan.scheduler = pickPreferred(scheds.length ? scheds : ['simple'], ['simple', 'normal']);
+  if(!wan.unet){ wan.missing.push({file: WAN_PICK.unet, dir: WAN_DIR.unet}); }
+  if(!wan.clip){ wan.missing.push({file: WAN_PICK.clip, dir: WAN_DIR.clip}); }
+  if(!wan.vae){ wan.missing.push({file: WAN_PICK.vae, dir: WAN_DIR.vae}); }
+  for(var i = 0; i < WAN_REQ_NODES.length; i++){
+    if(!info[WAN_REQ_NODES[i]]){ wan.missingNodes.push(WAN_REQ_NODES[i]); }
+  }
+  wan.ok = !wan.missing.length && !wan.missingNodes.length;
+  COMFY.wan = wan;
+  return wan;
+}
+function wanHintText(){
+  var wan = COMFY.wan || {}, bits = [], parts = [], i;
+  if(!COMFY.online){ return '未连接 ComfyUI，连上后自动检测视频模型。'; }
+  if(!COMFY.info){ return '正在检测视频模型…'; }
+  if(wan.missing && wan.missing.length){
+    for(i = 0; i < wan.missing.length; i++){ parts.push(wan.missing[i].file + ' → ' + wan.missing[i].dir); }
+    bits.push('缺少视频模型：' + parts.join('；'));
+  }
+  if(wan.missingNodes && wan.missingNodes.length){ bits.push('缺少节点：' + wan.missingNodes.join('、')); }
+  if(!bits.length){ return '视频模型已就绪'; }
+  return bits.join('；') + '。放好后点「立即重试」。';
+}
+function updateAutoPick(){
+  var el = q('autoPick');
+  if(!el){ return; }
+  if(!COMFY.info){
+    el.textContent = (!COMFY.online && COMFY.mode === 'offline')
+      ? '未连接 ComfyUI：翻译与规则分镜可用，连上后自动选择模型。'
+      : '正在自动检测本机 ComfyUI 与模型…';
+    return;
+  }
+  var model = (q('ckpt') && q('ckpt').value.trim()) || COMFY.models[0] || '未检测到';
+  var sampler = (q('sampler') && q('sampler').value) || COMFY.samplers[0] || '未检测到';
+  var wan = COMFY.wan || {};
+  el.textContent = '已自动选择：模型 ' + model + ' · 采样器 ' + sampler + ' · 视频模型 ' + (wan.unet || '未检测到');
+}
+function updateWfGate(){
+  var btn = q('wfSubmit');
+  if(!btn){ return; }
+  var ckpt = (q('ckpt') && q('ckpt').value.trim()) || '';
+  btn.disabled = WF.busy || !COMFY.online || !(ckpt || COMFY.models.length);
+}
+function updateWanGate(){
+  var wan = COMFY.wan || {};
+  var hint = q('wanHint');
+  if(hint){
+    hint.textContent = wanHintText();
+    hint.className = 'hint' + (wan.ok ? ' ok' : '');
+  }
+  var shots = (typeof SB !== 'undefined' && SB && SB.shots) ? SB.shots.length : 0;
+  var all = q('sbWfAll');
+  if(all){ all.disabled = !(wan.ok && shots > 0); }
+  var table = q('sbTable');
+  if(table){
+    var btns = table.getElementsByTagName('button');
+    for(var i = 0; i < btns.length; i++){
+      if(btns[i].getAttribute('data-act')){ btns[i].disabled = !wan.ok; }
+    }
+  }
+  updateAutoPick();
+}
+function refreshGates(){
+  if(q('revRun')){ q('revRun').disabled = REV.busy || !COMFY.online; }
+  updateWfGate();
+  updateWanGate();
+}
 function setConn(kind, text, note){
   q('connDot').className = 'dot' + (kind ? ' ' + kind : '');
   q('connText').textContent = text;
   q('connNote').textContent = note || '';
-  var on = (kind === 'ok');
-  q('revRun').disabled = !on || REV.busy;
-  q('wfSubmit').disabled = !on || WF.busy;
+  refreshGates();
 }
-function setOffline(){
-  COMFY.mode = 'offline';
-  COMFY.online = false;
-  setConn('bad', '未检测到本地服务，当前为纯前端模式',
-    '图片/视频反推与出图需要在本机运行 python translator.py，再访问 http://127.0.0.1:8000 。翻译与工作流生成/复制/下载仍可正常使用。');
+function clearRetry(){
+  if(COMFY.retryTimer){ clearTimeout(COMFY.retryTimer); COMFY.retryTimer = null; }
 }
-function probeComfy(){
-  if(REV.busy || WF.busy){ return; }
+function scheduleRetry(){
+  clearRetry();
+  if(!(COMFY.retryMs > 0)){ return; }
+  COMFY.retryTimer = setTimeout(function(){
+    COMFY.retryTimer = null;
+    probeComfy();
+  }, COMFY.retryMs);
+}
+/* 连不上时统一走这里：红灯/黄灯 + 中文一句话 + 自动重试 */
+function comfyDown(kind){
   COMFY.online = false;
-  setConn('', '正在检测本地服务…', '');
+  COMFY.info = null;
+  detectWan(null);
+  var sec = Math.round(COMFY.retryMs / 1000);
+  if(kind === '502'){
+    COMFY.mode = 'backend';
+    setConn('warn', '本地服务已就绪，ComfyUI 未启动，正在自动重试…',
+      '请先启动 ComfyUI（默认 http://127.0.0.1:8188），本页每 ' + sec + ' 秒自动重试一次。翻译不受影响。');
+  } else {
+    COMFY.mode = 'offline';
+    setConn('bad', '未检测到本地服务，每 ' + sec + ' 秒自动重试…（纯前端模式）',
+      '图片/视频反推与出图需要在本机运行 python translator.py，再访问 http://127.0.0.1:8000 。翻译与工作流生成/复制/下载仍可正常使用。');
+  }
+  scheduleRetry();
+}
+function probeComfy(manual){
+  var sbBusy = (typeof SB !== 'undefined' && SB && SB.busy);
+  if(COMFY.probing || REV.busy || WF.busy || sbBusy){ scheduleRetry(); return; }
+  COMFY.probing = true;
+  if(manual || COMFY.mode === 'unknown'){ setConn('', '正在检测本地服务…', ''); }
+  function done(){ COMFY.probing = false; }
   var p;
   try { p = fetch('/comfy/system_stats', {cache:'no-store'}); }
-  catch(e){ setOffline(); return; }
+  catch(e){ done(); comfyDown('fetch'); return; }
   p.then(function(r){
     if(r.status === 502){
       return r.json().then(function(){ return {down:true}; }, function(){ return {down:true}; });
@@ -1525,22 +1681,29 @@ function probeComfy(){
     if(!r.ok){ throw new Error('HTTP ' + r.status); }
     return r.json();
   }).then(function(res){
-    if(res && res.down){
-      COMFY.mode = 'backend';
-      setConn('warn', '本地服务已就绪，但 ComfyUI 未启动',
-        '请先启动 ComfyUI（默认 http://127.0.0.1:8188），再点「重新检测」。翻译功能不受影响。');
-      return;
-    }
+    if(res && res.down){ done(); comfyDown('502'); return; }
     var dev = (res && res.devices && res.devices[0]) || {};
     COMFY.mode = 'backend';
     COMFY.online = true;
     COMFY.vramGB = dev.vram_total ? dev.vram_total / 1073741824 : 0;
     var txt = 'ComfyUI 已连接：' + (dev.name || '未知设备') + (COMFY.vramGB ? (' · 显存 ' + COMFY.vramGB.toFixed(1) + ' GB') : ' · 未读到显存');
     var ver = (res && res.system && res.system.comfyui_version) ? ('ComfyUI ' + res.system.comfyui_version + ' · ') : '';
+    clearRetry();
     setConn('ok', txt, ver + '图片/视频反推与工作流出图可用');
-    applyTier(q('tier').value);
-    loadInfo(function(){ applyTier(q('tier').value); });
-  }).catch(function(){ setOffline(); });
+    done();
+    loadInfo(function(err){
+      if(err){
+        var hint = q('wanHint');
+        if(hint){
+          hint.className = 'hint';
+          hint.textContent = '读取 ComfyUI 节点信息失败：' + humanError(err && err.message ? err.message : err);
+        }
+        return;
+      }
+      applyAutoT2I();
+      if(REV.autoPending && REV.file && !REV.busy){ runReverse(); }
+    }, true);
+  }).catch(function(){ done(); comfyDown('fetch'); });
 }
 
 /* ---------- /object_info：模型、采样器、WD14 节点全部按本机实际情况读取，不硬编码 ---------- */
@@ -1569,8 +1732,19 @@ function fillSelect(sel, items, preferred, fallback){
   sel.value = list.indexOf(preferred) >= 0 ? preferred : list[0];
   sel.disabled = !(items && items.length);
 }
-function loadInfo(cb){
-  if(COMFY.info){ cb(null, COMFY.info); return; }
+/* T2I 自动选型：本机首个模型 + dpmpp_2m/karras + 模型自带 VAE + 自动档参数 */
+function applyAutoT2I(){
+  if(COMFY.models.length){ q('ckpt').value = COMFY.models[0]; }
+  fillVaeSelect();
+  applyTier(q('tier').value);
+  if(COMFY.samplers.length){ setSelectValue(q('sampler'), pickPreferred(COMFY.samplers, ['dpmpp_2m', 'euler'])); }
+  if(COMFY.schedulers.length){ setSelectValue(q('sched'), pickPreferred(COMFY.schedulers, ['karras', 'normal'])); }
+  updateAutoPick();
+  updateWfGate();
+}
+function loadInfo(cb, force){
+  cb = cb || function(){};
+  if(COMFY.info && !force){ cb(null, COMFY.info); return; }
   var p;
   try { p = fetch('/comfy/object_info', {cache:'no-store'}); }
   catch(e){ cb(e); return; }
@@ -1584,17 +1758,7 @@ function loadInfo(cb){
     COMFY.schedulers = nodeList(j, 'KSampler', 'scheduler');
     COMFY.vaes = nodeList(j, 'VAELoader', 'vae_name');
     COMFY.wd14 = findWd14(j);
-    if(COMFY.samplers.length){
-      var prefS = q('sampler').value;
-      if(COMFY.samplers.indexOf(prefS) < 0){ prefS = COMFY.samplers.indexOf('dpmpp_2m') >= 0 ? 'dpmpp_2m' : COMFY.samplers[0]; }
-      fillSelect(q('sampler'), COMFY.samplers, prefS, 'euler');
-    }
-    if(COMFY.schedulers.length){
-      var prefSch = q('sched').value;
-      if(COMFY.schedulers.indexOf(prefSch) < 0){ prefSch = COMFY.schedulers.indexOf('karras') >= 0 ? 'karras' : COMFY.schedulers[0]; }
-      fillSelect(q('sched'), COMFY.schedulers, prefSch, 'normal');
-    }
-    fillVaeSelect();
+    detectWan(j);
     var dl = q('ckptList');
     dl.innerHTML = '';
     for(var i = 0; i < COMFY.models.length; i++){
@@ -1602,13 +1766,11 @@ function loadInfo(cb){
       o.value = COMFY.models[i];
       dl.appendChild(o);
     }
-    if(COMFY.models.length && !q('ckpt').value){
-      q('ckpt').value = COMFY.models[0];
-      applyTier(q('tier').value);
-    }
+    applyAutoT2I();
     q('revHint').textContent = COMFY.wd14
       ? ('已检测到反推节点：' + COMFY.wd14 + '（权重列表来自本机 ComfyUI）')
-      : '未检测到 WD14 Tagger 节点：请在 ComfyUI 里安装 comfyui-wd14-tagger（含权重）后重启 ComfyUI，再点「重新检测」。';
+      : '未检测到 WD14 Tagger 节点：请在 ComfyUI 里安装 comfyui-wd14-tagger（含权重）后重启 ComfyUI，再点「立即重试」。';
+    updateWanGate();
     cb(null, j);
   }).catch(function(e){ cb(e); });
 }
@@ -1729,7 +1891,7 @@ function fillVaeSelect(){
   sel.innerHTML = '';
   var empty = document.createElement('option');
   empty.value = '';
-  empty.textContent = '（使用模型自带 VAE）';
+  empty.textContent = '（自动：使用模型自带 VAE）';
   sel.appendChild(empty);
   for(i = 0; i < COMFY.vaes.length; i++){
     var o = document.createElement('option');
@@ -2175,9 +2337,26 @@ function renderRev(srcText, tags){
   }
   q('mergeBtn').disabled = false;
 }
+/* 标签去重合并进正向提示词并同步负向；返回新增个数 */
+function mergeTagsInto(list){
+  var base = q('pos').textContent.trim();
+  if(!base){ base = translate(q('src').value)[0] || ''; }
+  var have = {}, add = [], i, k;
+  base.split(',').forEach(function(t){ var x = t.trim().toLowerCase(); if(x){ have[x] = 1; } });
+  for(i = 0; i < list.length; i++){
+    k = String(list[i] === undefined || list[i] === null ? '' : list[i]).trim().toLowerCase();
+    if(!k || have[k]){ continue; }
+    have[k] = 1;
+    add.push(String(list[i]).trim());
+  }
+  var merged = base + (base && add.length ? ', ' : '') + add.join(', ');
+  q('pos').textContent = merged;
+  q('neg').textContent = negTemplate(merged);
+  return add.length;
+}
 function revFail(msg){
   setRevBusy(false);
-  revStatus('反推失败：' + msg);
+  revStatus('反推失败：' + humanError(msg));
 }
 function revFinish(tags, note){
   setRevBusy(false);
@@ -2185,6 +2364,12 @@ function revFinish(tags, note){
   var src = q('pos').textContent.trim();
   if(!src){ src = translate(q('src').value)[0] || ''; }
   renderRev(src, tags);
+  var list = tags || [];
+  var add = list.length ? mergeTagsInto(list) : 0;
+  var mn = q('mergeNote');
+  if(mn){
+    mn.textContent = list.length ? ('已自动合并 ' + add + ' 个标签到正向提示词') : '没有识别到标签，可点「重新反推」再试';
+  }
 }
 function runReverseImage(file){
   revStatus('上传图片到 ComfyUI…');
@@ -2372,8 +2557,8 @@ function renderImages(entry){
 }
 function finishSubmit(msg, entry){
   WF.busy = false;
-  q('wfSubmit').disabled = !COMFY.online;
-  if(msg){ q('wfStatus').textContent = msg; return; }
+  updateWfGate();
+  if(msg){ q('wfStatus').textContent = humanError(msg); return; }
   var n = renderImages(entry);
   q('wfStatus').textContent = n ? ('完成：收到 ' + n + ' 张图（点图可放大）') : '完成，但没有图片输出';
 }
@@ -2414,8 +2599,52 @@ function runSubmit(wf, tierId, retried){
   });
 }
 
+/* ---------- 三个主入口切换 ---------- */
+function showPane(name){
+  var keys = ['tr', 'rev', 'sb'], i, id, tabId, pane, tab;
+  for(i = 0; i < keys.length; i++){
+    id = 'pane' + keys[i].charAt(0).toUpperCase() + keys[i].slice(1);
+    tabId = 'tab' + keys[i].charAt(0).toUpperCase() + keys[i].slice(1);
+    pane = q(id);
+    tab = q(tabId);
+    if(pane){ pane.className = 'pane' + (keys[i] === name ? ' active' : ''); }
+    if(tab){ tab.className = 'tab' + (keys[i] === name ? ' active' : ''); }
+  }
+}
+
 /* ---------- 事件绑定 ---------- */
-q('connRetry').onclick = probeComfy;
+q('tabTr').onclick = function(){ showPane('tr'); };
+q('tabRev').onclick = function(){ showPane('rev'); };
+q('tabSb').onclick = function(){ showPane('sb'); };
+q('connRetry').onclick = function(){ probeComfy(true); };
+function reverseAuto(){
+  if(!REV.file){ return; }
+  if(!COMFY.online){
+    REV.autoPending = true;
+    revStatus('ComfyUI 未连接，连上后会自动开始反推…');
+    return;
+  }
+  runReverse();
+}
+function runReverse(){
+  if(REV.busy){ return; }
+  if(!REV.file){ revStatus('请先选择图片或视频'); return; }
+  if(!COMFY.online){
+    REV.autoPending = true;
+    revStatus('ComfyUI 未连接，连上后会自动开始反推…');
+    return;
+  }
+  REV.autoPending = false;
+  setRevBusy(true);
+  revStatus('准备中…');
+  loadInfo(function(err){
+    if(err){ revFail('读取本机节点信息失败：' + humanError(err && err.message ? err.message : err)); return; }
+    if(!COMFY.wd14){ revFail('未检测到 WD14 Tagger 节点，请先在 ComfyUI 安装 comfyui-wd14-tagger（含权重）后重启'); return; }
+    ensureTranslation();
+    if(REV.kind === 'video'){ runReverseVideo(REV.file); }
+    else { runReverseImage(REV.file); }
+  });
+}
 q('imgFile').onchange = function(){
   var f = this.files && this.files[0];
   if(!f){ return; }
@@ -2423,6 +2652,7 @@ q('imgFile').onchange = function(){
   REV.kind = 'image';
   showPreview(f, 'image');
   revStatus('已选择图片：' + f.name);
+  reverseAuto();
 };
 q('vidFile').onchange = function(){
   var f = this.files && this.files[0];
@@ -2431,21 +2661,9 @@ q('vidFile').onchange = function(){
   REV.kind = 'video';
   showPreview(f, 'video');
   revStatus('已选择视频：' + f.name + '（将抽取 ' + q('frameCount').value + ' 帧）');
+  reverseAuto();
 };
-q('revRun').onclick = function(){
-  if(REV.busy){ return; }
-  if(!COMFY.online){ revStatus('需要本机服务：运行 python translator.py 后访问 http://127.0.0.1:8000'); return; }
-  if(!REV.file){ revStatus('请先选择图片或视频'); return; }
-  setRevBusy(true);
-  revStatus('准备中…');
-  loadInfo(function(err){
-    if(err){ revFail('读取本机节点信息失败：' + (err.message || err)); return; }
-    if(!COMFY.wd14){ revFail('未检测到 WD14 Tagger 节点，请先在 ComfyUI 安装 comfyui-wd14-tagger（含权重）后重启'); return; }
-    ensureTranslation();
-    if(REV.kind === 'video'){ runReverseVideo(REV.file); }
-    else { runReverseImage(REV.file); }
-  });
-};
+q('revRun').onclick = function(){ runReverse(); };
 q('copyTags').onclick = function(){ copyText(REV.tags.join(', ')); };
 q('mergeBtn').onclick = function(){
   var boxes = q('revTags').getElementsByTagName('input');
@@ -2454,21 +2672,11 @@ q('mergeBtn').onclick = function(){
     if(boxes[i].checked && REV.tags[i]){ chosen.push(REV.tags[i]); }
   }
   if(!chosen.length){ q('mergeNote').textContent = '没有勾选任何标签'; return; }
-  var cur = q('pos').textContent.trim();
-  var have = {};
-  cur.split(',').forEach(function(t){ var k = t.trim().toLowerCase(); if(k){ have[k] = 1; } });
-  var add = [];
-  chosen.forEach(function(t){
-    var k = t.toLowerCase();
-    if(!have[k]){ have[k] = 1; add.push(t); }
-  });
-  var merged = cur + (cur && add.length ? ', ' : '') + add.join(', ');
-  q('pos').textContent = merged;
-  q('neg').textContent = negTemplate(merged);
-  q('mergeNote').textContent = add.length ? ('已合并 ' + add.length + ' 个新标签（负向提示词已同步更新）') : '这些标签已在正向提示词里';
+  var add = mergeTagsInto(chosen);
+  q('mergeNote').textContent = add ? ('已合并 ' + add + ' 个新标签（负向提示词已同步更新）') : '这些标签已在正向提示词里';
 };
-q('ckpt').onchange = function(){ applyTier(q('tier').value); WF.json = null; };
-q('tier').onchange = function(){ applyTier(this.value); WF.json = null; };
+q('ckpt').onchange = function(){ applyTier(q('tier').value); WF.json = null; updateAutoPick(); updateWfGate(); };
+q('tier').onchange = function(){ applyTier(this.value); WF.json = null; updateAutoPick(); };
 q('wfBuild').onclick = function(){
   var wf = buildTxt2Img();
   WF.json = wf;
@@ -2509,8 +2717,8 @@ q('wfSubmit').onclick = function(){
   loadInfo(function(err){
     if(err){
       WF.busy = false;
-      q('wfSubmit').disabled = !COMFY.online;
-      q('wfStatus').textContent = '读取本机 /object_info 失败：' + (err.message || err) + '。可先点「重新检测」再试。';
+      updateWfGate();
+      q('wfStatus').textContent = '读取本机节点信息失败：' + humanError(err && err.message ? err.message : err) + '。可点「立即重试」后再试。';
       return;
     }
     ensureTranslation();
@@ -2523,6 +2731,7 @@ q('wfSubmit').onclick = function(){
 
 q('seed').value = Math.floor(Math.random() * 1000000000);
 applyTier('auto');
+updateWanGate();
 probeComfy();
 
 /* ================= 小说 → 分镜 → 视频工作流（只导出 JSON，不提交视频） =================
@@ -2801,6 +3010,7 @@ function renderSbTable(){
     '<th>镜号</th><th>场景</th><th>角色</th><th>动作</th><th>景别/运镜</th><th>时长(秒)</th>',
     '<th>中文提示词</th><th>英文正向</th><th>英文负向</th><th>工作流</th>',
     '</tr></thead><tbody>'];
+  var wfDis = (COMFY.wan && COMFY.wan.ok) ? '' : ' disabled';
   for(var i = 0; i < SB.shots.length; i++){
     var s = SB.shots[i];
     h.push('<tr>');
@@ -2813,7 +3023,7 @@ function renderSbTable(){
     h.push('<td class=prompt><textarea data-i="' + i + '" data-k="zh">' + esc(s.zh) + '</textarea></td>');
     h.push('<td class=prompt><textarea data-i="' + i + '" data-k="pos">' + esc(s.pos) + '</textarea></td>');
     h.push('<td class=prompt><textarea data-i="' + i + '" data-k="neg">' + esc(s.neg) + '</textarea></td>');
-    h.push('<td class=wfcell><button class=ghost data-act=copy data-i="' + i + '">复制</button> <button class=ghost data-act=down data-i="' + i + '">下载</button></td>');
+    h.push('<td class=wfcell><button class=ghost data-act=copy data-i="' + i + '"' + wfDis + '>复制</button> <button class=ghost data-act=down data-i="' + i + '"' + wfDis + '>下载</button></td>');
     h.push('</tr>');
   }
   h.push('</tbody></table>');
@@ -2844,7 +3054,7 @@ function sbUpdateChunkNote(){
 function sbUniqReason(list){
   var seen = {}, out = [], i, t, key;
   for(i = 0; i < list.length; i++){
-    t = String(list[i] === undefined || list[i] === null ? '' : list[i]).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    t = humanError(list[i]);
     if(!t){ continue; }
     key = t.toLowerCase();
     if(seen[key]){ continue; }
@@ -2879,10 +3089,15 @@ function shotWorkflow(shot, resKey){
   if(!isFinite(no) || no < 1){ no = 1; }
   var prefix = 'storyboard_shot_' + pad2(no);
   var seed = Math.floor(Math.random() * 2147483647);
+  /* 模型/采样器全部来自 COMFY.wan 的自动选型；未检测到时保留预期文件名作预览 */
+  var wan = COMFY.wan || {};
+  var unet = wan.unet || WAN_PICK.unet;
+  var clip = wan.clip || WAN_PICK.clip;
+  var vae = wan.vae || WAN_PICK.vae;
   var wf = {};
-  wf['1'] = apiNode('UNETLoader', {unet_name: 'wan2.1_t2v_1.3B_fp16.safetensors', weight_dtype: 'default'}, '加载 UNET（WAN2.1 T2V 1.3B）');
-  wf['2'] = apiNode('CLIPLoader', {clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', type: 'wan', device: 'default'}, '加载 CLIP（UMT5 xxl fp8）');
-  wf['3'] = apiNode('VAELoader', {vae_name: 'wan_2.1_vae.safetensors'}, '加载 VAE（WAN2.1）');
+  wf['1'] = apiNode('UNETLoader', {unet_name: unet, weight_dtype: 'default'}, '加载 UNET（WAN2.1 T2V 1.3B）');
+  wf['2'] = apiNode('CLIPLoader', {clip_name: clip, type: 'wan', device: 'default'}, '加载 CLIP（UMT5 xxl fp8）');
+  wf['3'] = apiNode('VAELoader', {vae_name: vae}, '加载 VAE（WAN2.1）');
   wf['4'] = apiNode('CLIPTextEncode', {text: pos, clip: ['2', 0]}, '正向提示词（英文）');
   wf['5'] = apiNode('CLIPTextEncode', {text: neg, clip: ['2', 0]}, '负向提示词（英文）');
   wf['6'] = apiNode('ModelSamplingSD3', {model: ['1', 0], shift: 8}, '模型采样偏移（SD3 shift）');
@@ -2891,8 +3106,8 @@ function shotWorkflow(shot, resKey){
     seed: seed,
     steps: 20,
     cfg: 6,
-    sampler_name: 'uni_pc',
-    scheduler: 'simple',
+    sampler_name: wan.sampler || 'uni_pc',
+    scheduler: wan.scheduler || 'simple',
     denoise: 1,
     model: ['6', 0],
     positive: ['4', 0],
@@ -3038,12 +3253,21 @@ function buildZip(files){
   return bytes;
 }
 function exportAllWorkflows(){
+  if(!COMFY.wan || !COMFY.wan.ok){ updateWanGate(); sbSetStatus(wanHintText()); return; }
   if(!SB.shots.length){ sbSetStatus('还没有分镜，请先点「生成分镜」'); return; }
   var resKey = q('sbRes').value, files = [], i;
-  for(i = 0; i < SB.shots.length; i++){
-    files.push({name: 'shot_' + pad2(i + 1) + '.json', data: JSON.stringify(shotWorkflow(SB.shots[i], resKey), null, 2)});
+  try {
+    for(i = 0; i < SB.shots.length; i++){
+      files.push({name: 'shot_' + pad2(i + 1) + '.json', data: JSON.stringify(shotWorkflow(SB.shots[i], resKey), null, 2)});
+    }
+    sbDownload('storyboard_workflows.zip', buildZip(files), 'application/zip');
+  } catch(e){
+    var why = humanError(e && e.message ? e.message : e);
+    sbSetStatus('导出工作流失败：' + why);
+    q('sbWfStatus').textContent = '导出工作流失败：' + why;
+    return;
   }
-  sbDownload('storyboard_workflows.zip', buildZip(files), 'application/zip');
+  sbSetStatus('已导出 ' + files.length + ' 个镜头的工作流 ZIP');
   q('sbWfStatus').textContent = '已导出 ' + files.length + ' 个镜头工作流到 storyboard_workflows.zip（store 不压缩，解压后每个 JSON 可直接 POST /prompt）';
 }
 
@@ -3134,12 +3358,11 @@ function generateStoryboard(){
     var has = SB.shots.length > 0;
     q('sbCsv').disabled = !has;
     q('sbMd').disabled = !has;
-    q('sbWfAll').disabled = !has;
-    var msg = '完成：共 ' + SB.shots.length + ' 个镜头（模型 ' + SB.modelChunks + ' 块 / 规则 ' + SB.ruleChunks + ' 块）';
+    updateWanGate();
+    var msg = '完成：' + SB.shots.length + ' 个镜头，可点导出全部工作流 ZIP';
     if(SB.backfilled){ msg += '；' + SB.backfilled + ' 个镜头英文缺失时由本地词典补译'; }
     if(SB.source === 'rule'){ msg += '；未使用模型：' + (SB.reason || '模型未返回结果'); }
-    sbSetStatus(msg);
-    if(has){ showShotWorkflow(0, false); }
+    sbSetStatus(has ? msg : '没有切出可用镜头，可换一段文本再试');
     if(SB.modelChunks > 0){ sbUnload(); }
   }
   function step(){
