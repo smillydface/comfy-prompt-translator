@@ -53,6 +53,27 @@ button:disabled { opacity:.45; cursor:not-allowed; filter:none; }
 .tag input { margin:0; width:auto; }
 .tag.off { opacity:.4; }
 pre.json { max-height:420px; overflow:auto; background:#0d0f14; border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:10px; font-size:12px; }
+/* 小说 → 分镜 → 视频工作流 */
+.sbsrc { font-size:13px; font-weight:600; }
+.sbsrc.ok { color:#7ee787; }
+.sbsrc.warn { color:#e0c060; }
+#sbModel { width:220px; }
+@media (max-width:720px){ #sbModel { width:100%; } }
+.sbwrap { overflow-x:auto; margin-top:12px; -webkit-overflow-scrolling:touch; }
+table.sbtable { border-collapse:collapse; min-width:1180px; width:100%; font-size:12px; }
+.sbtable th, .sbtable td { border:1px solid var(--line); padding:6px; vertical-align:top; }
+.sbtable th { background:#1f2431; color:var(--dim); font-weight:600; white-space:nowrap; }
+.sbtable td { background:#0d0f14; }
+.sbtable td.num { width:46px; text-align:center; color:var(--dim); }
+.sbtable td input, .sbtable td textarea { width:100%; min-width:80px; background:#12141a; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:4px 6px; font-size:12px; line-height:1.5; }
+.sbtable td textarea { min-height:52px; resize:vertical; }
+.sbtable td.wfcell { white-space:nowrap; text-align:center; }
+.sbtable td.wfcell button { padding:3px 8px; font-size:12px; border-radius:6px; }
+.sbtable td.prompt { min-width:190px; }
+#sbModels ul { margin:6px 0 0 18px; padding:0; }
+#sbModels li { margin:3px 0; }
+#sbModels code { color:#d8a7ff; word-break:break-all; }
+#sbModels a { color:var(--accent); }
 </style>
 </head>
 <body>
@@ -72,6 +93,38 @@ pre.json { max-height:420px; overflow:auto; background:#0d0f14; border:1px solid
 <div class='box neg'><h2><span>负向提示词 negative</span><button class=ghost id=copyNeg>复制</button></h2><pre id=neg></pre></div>
 </div>
 <div id=unk style='margin-top:12px'></div>
+<details>
+<summary>小说 → 分镜 → 视频工作流（导出 JSON，不直接执行视频）</summary>
+<label>小说原文（可粘贴整章/整本；自动按章节标题与段落分块，每块 ≤3000 字）</label>
+<textarea id=sbText rows=8 placeholder='把整章或整本小说粘贴到这里，例如：第一章 雨夜……也可以选择 .txt 文件读入。'></textarea>
+<div class=row>
+<label class=filebtn>选择 .txt<input type=file id=sbFile accept='.txt,text/plain'></label>
+<label style='margin:0;font-size:13px'>分辨率 <select id=sbRes style='width:auto;display:inline-block'><option value=832x480 selected>832x480（480p 横屏）</option><option value=480x832>480x832（480p 竖屏）</option></select></label>
+<label style='margin:0;font-size:13px'>模型覆盖 <input id=sbModel placeholder='留空＝使用后端配置'></label>
+</div>
+<div class=row>
+<button id=sbRun>生成分镜</button>
+<button class=ghost id=sbCsv disabled>导出 CSV</button>
+<button class=ghost id=sbMd disabled>导出 Markdown</button>
+<button class=ghost id=sbWfAll disabled>全部工作流 ZIP</button>
+<span id=sbSource class=sbsrc></span>
+</div>
+<div class=hint id=sbStatus></div>
+<div class=hint id=sbModelHint></div>
+<div class=note id=sbChunkNote></div>
+<div id=sbTable class=sbwrap></div>
+<div class=hint id=sbWfStatus>生成分镜后，点表格最后一列的「复制」或「下载」可查看单个镜头的 WAN 2.1 工作流 JSON。</div>
+<pre id=sbWfJson class=json></pre>
+<div id=sbModels class=note>
+<b>模型清单（ComfyUI 核心 WAN 2.1 T2V 1.3B，全部使用核心节点，无需自定义节点；本页只导出 JSON，不下载模型、不提交视频）</b>
+<ul>
+<li><code>wan2.1_t2v_1.3B_fp16.safetensors</code> → <code>ComfyUI/models/diffusion_models/</code> · <a href='https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/blob/main/split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors' target=_blank rel=noopener>HuggingFace 下载</a></li>
+<li><code>umt5_xxl_fp8_e4m3fn_scaled.safetensors</code> → <code>ComfyUI/models/text_encoders/</code> · <a href='https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/blob/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors' target=_blank rel=noopener>HuggingFace 下载</a></li>
+<li><code>wan_2.1_vae.safetensors</code> → <code>ComfyUI/models/vae/</code> · <a href='https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/blob/main/split_files/vae/wan_2.1_vae.safetensors' target=_blank rel=noopener>HuggingFace 下载</a></li>
+</ul>
+显存建议：8G 显存用 480p、2–4 秒、batch 1；显存吃紧时启动 ComfyUI 加 <code>--lowvram</code>；4 秒 65 帧在 8G 上可能偏紧，可先出 2–3 秒。分镜表可直接编辑，改完再复制/下载对应镜头的工作流。
+</div>
+</details>
 <details>
 <summary>图片 / 视频反推提示词（WD14 Tagger，走本机 ComfyUI）</summary>
 <div class=row>
@@ -2471,6 +2524,727 @@ q('wfSubmit').onclick = function(){
 q('seed').value = Math.floor(Math.random() * 1000000000);
 applyTier('auto');
 probeComfy();
+
+/* ================= 小说 → 分镜 → 视频工作流（只导出 JSON，不提交视频） =================
+   分块 → 逐块 POST /api/storyboard（本机 Ollama）→ 失败或无后端时用规则切分，
+   界面如实标注来源；分镜表可编辑，可导出 CSV / Markdown，并为每个镜头导出 WAN 2.1 工作流。 */
+var SB = { shots:[], source:'', model:'', chunks:[], modelChunks:0, ruleChunks:0, reason:'', busy:false, backfilled:0 };
+var SB_MAXLEN = 3000, SB_MINTAIL = 200, SB_TIMEOUT_MS = 180000;
+var SB_RES = { '832x480': {width:832, height:480}, '480x832': {width:480, height:832} };
+/* 章节标题：第X章/节/回/卷/部/篇，X 为阿拉伯数字或中文数字，整行匹配 */
+var SB_CHAPTER_RE = /^[ \t\u3000]*(第[0-9０-９零〇一二三四五六七八九十百千万两]+[章节回卷部篇][^\n]{0,40})$/gm;
+var SB_SCENE_WORDS = [
+  '街道','城市','森林','树林','房间','教室','办公室','咖啡厅','餐厅','学校','医院','车站','码头',
+  '河边','海边','海滩','山顶','山谷','田野','草原','沙漠','雪地','天空','屋顶','走廊','庭院','花园',
+  '阳台','地下室','实验室','战场','公交车','火车','汽车','雨中','雪中','夜晚','黄昏','清晨','月光下','窗前','门口'
+];
+var SB_CHAR_WORDS = [
+  '女孩','男孩','少女','少年','女人','男人','老人','老妇','母亲','父亲','孩子','学生们','人群',
+  '士兵','警察','医生','护士','老师','司机','商人','旅行者','猫','狗','鸟','马'
+];
+var SB_ACTION_WORDS = [
+  '奔跑','追逐','走过','走上','走进','穿过','停下','跑','走','站','坐','躺','看','望','凝视','说','喊',
+  '笑','哭','转身','回头','抬头','低头','推开','打开','拿起','放下','挥舞','拥抱','跳','爬','挥手','点头','摇头','握','写','吃','喝'
+];
+var SB_SHOT_WORDS = ['远景','全景','中景','近景','特写'];
+var SB_MOVE_WORDS = ['固定','推镜','拉镜','摇镜','跟拍'];
+var SB_MOVE_EN = { '固定':'static camera', '推镜':'slow push in', '拉镜':'slow pull out', '摇镜':'panning camera', '跟拍':'tracking shot' };
+
+function pad2(n){
+  n = parseInt(n, 10);
+  if(!isFinite(n) || n < 0){ n = 0; }
+  return n < 10 ? ('0' + n) : ('' + n);
+}
+function esc(v){
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+function sbSetStatus(t){ var el = q('sbStatus'); if(el){ el.textContent = t || ''; } }
+function sbSetChunkNote(t){ var el = q('sbChunkNote'); if(el){ el.textContent = t || ''; } }
+function sbDownload(filename, content, type){
+  var blob = new Blob([content], {type: type || 'application/octet-stream'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+}
+
+/* ---------- 分块：先按章节标题切，再按段落/句子累积到 maxLen ---------- */
+function sbSplitSentences(text){
+  var out = [], buf = '', ch;
+  for(var i = 0; i < text.length; i++){
+    ch = text.charAt(i);
+    buf += ch;
+    if(ch === '。' || ch === '！' || ch === '？' || ch === '；' || ch === '!' || ch === '?' || ch === ';'){
+      out.push(buf);
+      buf = '';
+    }
+  }
+  if(buf.replace(/\s/g, '')){ out.push(buf); }
+  return out.filter(function(s){ return !!(s && s.replace(/\s/g, '')); });
+}
+function sbHardCut(s, maxLen){
+  var out = [];
+  for(var i = 0; i < s.length; i += maxLen){ out.push(s.slice(i, i + maxLen)); }
+  return out;
+}
+/* 段落累积：空行分段；单段过长再按句号/问号/感叹号切；仍超长则硬切 */
+function sbBlocks(body, maxLen){
+  var paras = String(body || '').split(/\n[ \t\u3000]*\n/), blocks = [], i, j, k;
+  for(i = 0; i < paras.length; i++){
+    var p = paras[i].replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    if(!p){ continue; }
+    if(p.length <= maxLen){ blocks.push(p); continue; }
+    var sents = sbSplitSentences(p), cur = '';
+    for(j = 0; j < sents.length; j++){
+      var s = sents[j];
+      if(s.length > maxLen){
+        if(cur.replace(/\s/g, '')){ blocks.push(cur); cur = ''; }
+        var pieces = sbHardCut(s, maxLen);
+        for(k = 0; k < pieces.length; k++){ blocks.push(pieces[k]); }
+        continue;
+      }
+      if(cur && (cur.length + s.length) > maxLen){ blocks.push(cur); cur = ''; }
+      cur += s;
+    }
+    if(cur.replace(/\s/g, '')){ blocks.push(cur); }
+  }
+  return blocks;
+}
+/* 同章末尾不足 200 字的碎片：能并就并入上一块，否则从上一块挪一点文字平衡，避免碎片单独成块 */
+function sbFixTail(list, maxLen){
+  if(list.length < 2){ return; }
+  var last = list[list.length - 1], prev = list[list.length - 2];
+  if(last.text.length >= SB_MINTAIL){ return; }
+  if(prev.text.length + 1 + last.text.length <= maxLen){
+    prev.text = prev.text + '\n' + last.text;
+    list.pop();
+    return;
+  }
+  var need = SB_MINTAIL - last.text.length;
+  if(need > 0 && (prev.text.length - need) >= SB_MINTAIL){
+    var cut = prev.text.length - need;
+    var moved = prev.text.slice(cut);
+    prev.text = prev.text.slice(0, cut).replace(/[\s\u3000]+$/, '');
+    last.text = moved.replace(/^[\s\u3000]+/, '') + '\n' + last.text;
+  }
+}
+function packSection(title, text, maxLen, out){
+  var local = [], blocks = sbBlocks(text, maxLen), cur = '', i;
+  for(i = 0; i < blocks.length; i++){
+    var b = blocks[i];
+    if(!b){ continue; }
+    if(!cur){ cur = b; continue; }
+    if(cur.length + 1 + b.length <= maxLen){ cur += '\n' + b; }
+    else { local.push({title: title, text: cur}); cur = b; }
+  }
+  if(cur){ local.push({title: title, text: cur}); }
+  sbFixTail(local, maxLen);
+  for(i = 0; i < local.length; i++){ out.push(local[i]); }
+}
+function splitNovel(text, maxLen){
+  maxLen = maxLen || SB_MAXLEN;
+  var src = String(text === undefined || text === null ? '' : text).replace(/\r\n?/g, '\n');
+  var sections = [], re = new RegExp(SB_CHAPTER_RE.source, 'gm'), m, last = 0, title = '';
+  while((m = re.exec(src))){
+    var before = src.slice(last, m.index);
+    if(before.replace(/\s/g, '')){ sections.push({title: title, text: before}); }
+    title = m[1].replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    last = m.index + m[0].length;
+    if(m[0].length === 0){ re.lastIndex += 1; }
+  }
+  var rest = src.slice(last);
+  if(rest.replace(/\s/g, '') || !sections.length){ sections.push({title: title, text: rest}); }
+  var chunks = [];
+  for(var i = 0; i < sections.length; i++){ packSection(sections[i].title, sections[i].text, maxLen, chunks); }
+  if(!chunks.length && src.replace(/\s/g, '')){ chunks.push({title: '', text: src.replace(/^\s+|\s+$/g, '')}); }
+  return chunks;
+}
+
+/* ---------- 规则分镜（模型不可用时的降级路径，绝不冒充模型输出） ---------- */
+function sbFindWord(text, words){
+  for(var i = 0; i < words.length; i++){ if(text.indexOf(words[i]) >= 0){ return words[i]; } }
+  return '';
+}
+function sbFindWords(text, words, limit){
+  var out = [];
+  for(var i = 0; i < words.length && out.length < limit; i++){
+    var w = words[i];
+    if(text.indexOf(w) < 0){ continue; }
+    var dup = false;
+    for(var j = 0; j < out.length; j++){
+      if(out[j].indexOf(w) >= 0 || w.indexOf(out[j]) >= 0){ dup = true; break; }
+    }
+    if(!dup){ out.push(w); }
+  }
+  return out;
+}
+function sbClip(s, n){
+  s = String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  return s.length > n ? (s.slice(0, n) + '…') : s;
+}
+function sbPickMove(text, i){
+  if(/追|跑|奔|走|跟随|一路/.test(text)){ return '跟拍'; }
+  if(/转身|回头|环视|张望|环顾/.test(text)){ return '摇镜'; }
+  if(/凝视|注视|特写|盯着|看见|望向/.test(text)){ return '推镜'; }
+  if(/远处|远方|离开|远眺/.test(text)){ return '拉镜'; }
+  return i === 0 ? '固定' : SB_MOVE_WORDS[(i + 1) % SB_MOVE_WORDS.length];
+}
+function ruleShots(text, startNo){
+  var raw = String(text === undefined || text === null ? '' : text);
+  var sents = raw.split(/[。！？!?…；;\n]+/).map(function(s){
+    return s.replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  }).filter(function(s){ return !!s; });
+  if(!sents.length){ sents = [sbClip(raw, 60) || '未指定内容']; }
+  var max = 8, count = sents.length < max ? sents.length : max;
+  var per = Math.ceil(sents.length / count), groups = [], i;
+  for(i = 0; i < sents.length; i += per){ groups.push(sents.slice(i, i + per).join('。')); }
+  var shots = [], base = parseInt(startNo, 10);
+  if(!isFinite(base) || base < 1){ base = 1; }
+  for(i = 0; i < groups.length && i < max; i++){
+    var g = groups[i];
+    var scene = sbFindWord(g, SB_SCENE_WORDS) || '未指定场景';
+    var chars = sbFindWords(g, SB_CHAR_WORDS, 3);
+    var charText = chars.length ? chars.join('、') : '人物';
+    var action = sbClip(g, 48);
+    var shotType = sbFindWord(g, SB_SHOT_WORDS) || SB_SHOT_WORDS[i % SB_SHOT_WORDS.length];
+    var move = sbPickMove(g, i);
+    var dur = 2 + (i % 3);
+    var zhBits = [];
+    if(scene !== '未指定场景'){ zhBits.push(scene); }
+    if(chars.length){ zhBits.push(charText); }
+    if(action){ zhBits.push(action); }
+    zhBits.push('电影感，柔和光线，高细节，稳定运镜');
+    var zh = zhBits.join('，');
+    var tr = translate(zh);
+    var pos = (tr && tr[0]) ? tr[0] : '';
+    pos += (pos ? ', ' : '') + SB_MOVE_EN[move];
+    if(pos.indexOf('cinematic') < 0){ pos += ', cinematic'; }
+    if(pos.indexOf('highly detailed') < 0 && pos.indexOf('high detail') < 0){ pos += ', highly detailed'; }
+    var neg = negTemplate(pos) || DEFAULT_NEG;
+    shots.push({
+      no: base + i,
+      scene: scene,
+      characters: charText,
+      action: action,
+      shot: shotType + ' / ' + move,
+      duration: dur,
+      zh: zh,
+      pos: pos,
+      neg: neg
+    });
+  }
+  return shots;
+}
+
+/* ---------- 模型返回规范化：兼容英文键/中文键，缺英文时本地词典补译 ---------- */
+function sbField(raw, names){
+  if(!raw || typeof raw !== 'object'){ return ''; }
+  for(var i = 0; i < names.length; i++){
+    var v = raw[names[i]];
+    if(v === undefined || v === null){ continue; }
+    var s = String(v).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    if(s){ return s; }
+  }
+  return '';
+}
+function normalizeShot(raw, no, stats){
+  if(!raw || typeof raw !== 'object'){ return null; }
+  var scene = sbField(raw, ['scene','场景','地点','location']);
+  var characters = sbField(raw, ['characters','character','角色','人物']);
+  var action = sbField(raw, ['action','动作','情节','plot']);
+  var shot = sbField(raw, ['shot','景别','运镜','镜头','camera','shot_type']);
+  var durRaw = raw.duration;
+  if(durRaw === undefined || durRaw === null || String(durRaw).replace(/\s/g, '') === ''){ durRaw = raw['时长']; }
+  var duration = clampInt(durRaw, 2, 4, 3);
+  var zh = sbField(raw, ['zh_prompt','zh','中文提示词','prompt_zh','chinese','zh_text']);
+  var pos = sbField(raw, ['en_positive','pos','positive','英文正向','en_pos']);
+  var neg = sbField(raw, ['en_negative','neg','negative','英文负向','en_neg']);
+  // 没有任何可用提示词字段的条目视为无效，绝不凭空拼中文/英文来冒充模型输出
+  if(!zh && !pos){ return null; }
+  if(!pos && zh){
+    var tr = translate(zh);
+    pos = (tr && tr[0]) ? tr[0] : '';
+    // 词典只吐出未翻译中文时视为没有英文，不冒充补译结果
+    if(pos && !/[A-Za-z]/.test(pos)){ pos = ''; }
+    if(pos && stats){ stats.backfill += 1; }
+  }
+  if(!neg){ neg = negTemplate(pos) || DEFAULT_NEG; }
+  return {
+    no: no || 0,
+    scene: scene,
+    characters: characters,
+    action: action,
+    shot: shot,
+    duration: duration,
+    zh: zh,
+    pos: pos,
+    neg: neg
+  };
+}
+
+/* ---------- 表格渲染与编辑（事件委托，不逐字重渲染） ---------- */
+function renderSbTable(){
+  var box = q('sbTable');
+  if(!box){ return; }
+  if(!SB.shots.length){
+    box.innerHTML = '<div class=note>还没有分镜：粘贴小说文本后点「生成分镜」。</div>';
+    return;
+  }
+  var h = ['<table class=sbtable><thead><tr>',
+    '<th>镜号</th><th>场景</th><th>角色</th><th>动作</th><th>景别/运镜</th><th>时长(秒)</th>',
+    '<th>中文提示词</th><th>英文正向</th><th>英文负向</th><th>工作流</th>',
+    '</tr></thead><tbody>'];
+  for(var i = 0; i < SB.shots.length; i++){
+    var s = SB.shots[i];
+    h.push('<tr>');
+    h.push('<td class=num>' + (i + 1) + '</td>');
+    h.push('<td><input data-i="' + i + '" data-k="scene" value="' + esc(s.scene) + '"></td>');
+    h.push('<td><input data-i="' + i + '" data-k="characters" value="' + esc(s.characters) + '"></td>');
+    h.push('<td><textarea data-i="' + i + '" data-k="action">' + esc(s.action) + '</textarea></td>');
+    h.push('<td><input data-i="' + i + '" data-k="shot" value="' + esc(s.shot) + '"></td>');
+    h.push('<td><input type=number min=2 max=4 step=1 data-i="' + i + '" data-k="duration" value="' + esc(s.duration) + '"></td>');
+    h.push('<td class=prompt><textarea data-i="' + i + '" data-k="zh">' + esc(s.zh) + '</textarea></td>');
+    h.push('<td class=prompt><textarea data-i="' + i + '" data-k="pos">' + esc(s.pos) + '</textarea></td>');
+    h.push('<td class=prompt><textarea data-i="' + i + '" data-k="neg">' + esc(s.neg) + '</textarea></td>');
+    h.push('<td class=wfcell><button class=ghost data-act=copy data-i="' + i + '">复制</button> <button class=ghost data-act=down data-i="' + i + '">下载</button></td>');
+    h.push('</tr>');
+  }
+  h.push('</tbody></table>');
+  box.innerHTML = h.join('');
+}
+function updateSbSource(){
+  var el = q('sbSource');
+  if(!el){ return; }
+  var name = SB.model || '未知模型';
+  if(SB.source === 'ollama'){
+    el.className = 'sbsrc ok';
+    el.textContent = '模型生成（Ollama · ' + name + '）';
+  } else if(SB.source === 'mixed'){
+    el.className = 'sbsrc warn';
+    el.textContent = '部分模型生成（Ollama · ' + name + '，' + SB.modelChunks + ' 块）+ 规则降级（' + SB.ruleChunks + ' 块）';
+  } else if(SB.source === 'rule'){
+    el.className = 'sbsrc warn';
+    el.textContent = '规则切分（未使用模型：' + (SB.reason || '未调用模型') + '）';
+  } else {
+    el.className = 'sbsrc';
+    el.textContent = '';
+  }
+}
+function sbUpdateChunkNote(){
+  if(!SB.chunks.length){ sbSetChunkNote(''); return; }
+  sbSetChunkNote('共 ' + SB.chunks.length + ' 块，每块 ≤' + SB_MAXLEN + ' 字；模型 ' + SB.modelChunks + ' 块 / 规则 ' + SB.ruleChunks + ' 块');
+}
+function sbUniqReason(list){
+  var seen = {}, out = [], i, t, key;
+  for(i = 0; i < list.length; i++){
+    t = String(list[i] === undefined || list[i] === null ? '' : list[i]).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    if(!t){ continue; }
+    key = t.toLowerCase();
+    if(seen[key]){ continue; }
+    seen[key] = 1;
+    out.push(t);
+    if(out.length >= 3){ break; }
+  }
+  var s = out.join('；');
+  if(s.length > 160){ s = s.slice(0, 157) + '…'; }
+  return s;
+}
+
+/* ---------- 单镜头 WAN 2.1 文生视频工作流（ComfyUI 核心节点，API 格式） ---------- */
+function resOf(resKey){ return SB_RES[resKey] || SB_RES['832x480']; }
+function framesOf(sec){
+  var s = clampInt(sec, 2, 4, 3);
+  return s === 2 ? 33 : (s === 3 ? 49 : 65);
+}
+function shotWorkflow(shot, resKey){
+  shot = shot || {};
+  var res = resOf(resKey);
+  var frames = framesOf(shot.duration);
+  var pos = String(shot.pos === undefined || shot.pos === null ? '' : shot.pos).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  if(!pos && shot.zh){
+    var tr = translate(String(shot.zh));
+    pos = (tr && tr[0]) ? tr[0] : '';
+  }
+  if(!pos){ pos = 'cinematic scene, soft lighting, highly detailed, stable camera motion'; }
+  var neg = String(shot.neg === undefined || shot.neg === null ? '' : shot.neg).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  if(!neg){ neg = DEFAULT_NEG; }
+  var no = parseInt(shot.no, 10);
+  if(!isFinite(no) || no < 1){ no = 1; }
+  var prefix = 'storyboard_shot_' + pad2(no);
+  var seed = Math.floor(Math.random() * 2147483647);
+  var wf = {};
+  wf['1'] = apiNode('UNETLoader', {unet_name: 'wan2.1_t2v_1.3B_fp16.safetensors', weight_dtype: 'default'}, '加载 UNET（WAN2.1 T2V 1.3B）');
+  wf['2'] = apiNode('CLIPLoader', {clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', type: 'wan', device: 'default'}, '加载 CLIP（UMT5 xxl fp8）');
+  wf['3'] = apiNode('VAELoader', {vae_name: 'wan_2.1_vae.safetensors'}, '加载 VAE（WAN2.1）');
+  wf['4'] = apiNode('CLIPTextEncode', {text: pos, clip: ['2', 0]}, '正向提示词（英文）');
+  wf['5'] = apiNode('CLIPTextEncode', {text: neg, clip: ['2', 0]}, '负向提示词（英文）');
+  wf['6'] = apiNode('ModelSamplingSD3', {model: ['1', 0], shift: 8}, '模型采样偏移（SD3 shift）');
+  wf['7'] = apiNode('EmptyHunyuanLatentVideo', {width: res.width, height: res.height, length: frames, batch_size: 1}, '空视频潜空间');
+  wf['8'] = apiNode('KSampler', {
+    seed: seed,
+    steps: 20,
+    cfg: 6,
+    sampler_name: 'uni_pc',
+    scheduler: 'simple',
+    denoise: 1,
+    model: ['6', 0],
+    positive: ['4', 0],
+    negative: ['5', 0],
+    latent_image: ['7', 0]
+  }, 'KSampler 采样');
+  wf['9'] = apiNode('VAEDecode', {samples: ['8', 0], vae: ['3', 0]}, 'VAE 解码');
+  wf['10'] = apiNode('SaveWEBM', {images: ['9', 0], filename_prefix: prefix, codec: 'vp9', fps: 16, crf: 32}, '保存 WEBM 视频');
+  return wf;
+}
+function wfSummary(shot, resKey){
+  var res = resOf(resKey), dur = clampInt(shot ? shot.duration : 3, 2, 4, 3);
+  return res.width + '×' + res.height + ' · ' + framesOf(dur) + ' 帧（' + dur + ' 秒 @16fps）';
+}
+function showShotWorkflow(i, doCopy){
+  var shot = SB.shots[i];
+  if(!shot){ return; }
+  var resKey = q('sbRes').value;
+  var wf = shotWorkflow(shot, resKey);
+  var text = JSON.stringify(wf, null, 2);
+  q('sbWfJson').textContent = text;
+  if(doCopy){
+    copyText(text);
+    q('sbWfStatus').textContent = '已复制第 ' + (i + 1) + ' 镜的工作流 JSON（' + Object.keys(wf).length + ' 个节点，' + wfSummary(shot, resKey) + '）';
+  } else {
+    q('sbWfStatus').textContent = '预览第 1 镜的工作流：' + Object.keys(wf).length + ' 个节点 · ' + wfSummary(shot, resKey) + '。复制/下载单镜头 JSON 可直接 POST /prompt。';
+  }
+}
+function downloadShotWorkflow(i){
+  var shot = SB.shots[i];
+  if(!shot){ return; }
+  var wf = shotWorkflow(shot, q('sbRes').value);
+  var text = JSON.stringify(wf, null, 2);
+  q('sbWfJson').textContent = text;
+  var name = 'shot_' + pad2(i + 1) + '_workflow.json';
+  sbDownload(name, text, 'application/json');
+  q('sbWfStatus').textContent = '已下载 ' + name + '（' + Object.keys(wf).length + ' 个节点，可直接 POST /prompt）';
+}
+
+/* ---------- 导出 CSV / Markdown ---------- */
+function sbCsvCell(v){
+  var s = String(v === undefined || v === null ? '' : v);
+  if(s.indexOf('"') >= 0 || s.indexOf(',') >= 0 || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0){
+    return '"' + s.split('"').join('""') + '"';
+  }
+  return s;
+}
+function shotsToCSV(shots){
+  var head = ['镜号','场景','角色','动作','景别/运镜','时长(秒)','中文提示词','英文正向提示词','英文负向提示词'];
+  var rows = [head.map(sbCsvCell).join(',')], i;
+  for(i = 0; i < shots.length; i++){
+    var s = shots[i] || {};
+    rows.push([i + 1, s.scene, s.characters, s.action, s.shot, s.duration, s.zh, s.pos, s.neg].map(sbCsvCell).join(','));
+  }
+  return rows.join('\r\n');
+}
+function sbMdCell(v){
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/\|/g, '\\|')
+    .replace(/\r\n|\r|\n/g, '<br>');
+}
+function shotsToMarkdown(shots){
+  var head = ['镜号','场景','角色','动作','景别/运镜','时长(秒)','中文提示词','英文正向提示词','英文负向提示词'];
+  var lines = ['| ' + head.join(' | ') + ' |', '| ' + head.map(function(){ return '---'; }).join(' | ') + ' |'], i;
+  for(i = 0; i < shots.length; i++){
+    var s = shots[i] || {};
+    lines.push('| ' + [i + 1, s.scene, s.characters, s.action, s.shot, s.duration, s.zh, s.pos, s.neg].map(sbMdCell).join(' | ') + ' |');
+  }
+  return lines.join('\n');
+}
+
+/* ---------- 纯 JS ZIP（store 不压缩 · UTF-8 文件名标志位 · CRC32），可被 Python zipfile 读取 ---------- */
+var SB_CRC_TABLE = null;
+function sbCrcTable(){
+  if(SB_CRC_TABLE){ return SB_CRC_TABLE; }
+  var t = [], c, n, k;
+  for(n = 0; n < 256; n++){
+    c = n;
+    for(k = 0; k < 8; k++){ c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); }
+    t[n] = c >>> 0;
+  }
+  SB_CRC_TABLE = t;
+  return t;
+}
+function crc32(bytes){
+  var t = sbCrcTable(), c = 0xFFFFFFFF;
+  for(var i = 0; i < bytes.length; i++){ c = t[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); }
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function utf8Bytes(str){
+  var out = [], i, code, next;
+  str = String(str === undefined || str === null ? '' : str);
+  for(i = 0; i < str.length; i++){
+    code = str.charCodeAt(i);
+    if(code >= 0xD800 && code <= 0xDBFF && (i + 1) < str.length){
+      next = str.charCodeAt(i + 1);
+      if(next >= 0xDC00 && next <= 0xDFFF){
+        code = 0x10000 + ((code - 0xD800) << 10) + (next - 0xDC00);
+        i += 1;
+      }
+    }
+    if(code < 0x80){ out.push(code); }
+    else if(code < 0x800){ out.push(0xC0 | (code >> 6), 0x80 | (code & 0x3F)); }
+    else if(code < 0x10000){ out.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F)); }
+    else { out.push(0xF0 | (code >> 18), 0x80 | ((code >> 12) & 0x3F), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F)); }
+  }
+  return out;
+}
+function sbU16(v){ return [v & 0xFF, (v >>> 8) & 0xFF]; }
+function sbU32(v){ return [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF]; }
+function sbDosTime(){
+  var d = new Date(), y = d.getFullYear();
+  if(y < 1980){ y = 1980; }
+  var time = ((d.getHours() & 0x1F) << 11) | ((d.getMinutes() & 0x3F) << 5) | ((Math.floor(d.getSeconds() / 2)) & 0x1F);
+  var date = (((y - 1980) & 0x7F) << 9) | (((d.getMonth() + 1) & 0x0F) << 5) | (d.getDate() & 0x1F);
+  return {time: time, date: date};
+}
+function buildZip(files){
+  var list = files || [], out = [], central = [], dt = sbDosTime(), i, j;
+  for(i = 0; i < list.length; i++){
+    var nameBytes = utf8Bytes(list[i] ? list[i].name : '');
+    var dataBytes = utf8Bytes(list[i] ? list[i].data : '');
+    var crc = crc32(dataBytes);
+    var offset = out.length;
+    var head = sbU32(0x04034B50).concat(sbU16(20), sbU16(0x0800), sbU16(0), sbU16(dt.time), sbU16(dt.date),
+      sbU32(crc), sbU32(dataBytes.length), sbU32(dataBytes.length), sbU16(nameBytes.length), sbU16(0));
+    for(j = 0; j < head.length; j++){ out.push(head[j]); }
+    for(j = 0; j < nameBytes.length; j++){ out.push(nameBytes[j]); }
+    for(j = 0; j < dataBytes.length; j++){ out.push(dataBytes[j]); }
+    var cd = sbU32(0x02014B50).concat(sbU16(20), sbU16(20), sbU16(0x0800), sbU16(0), sbU16(dt.time), sbU16(dt.date),
+      sbU32(crc), sbU32(dataBytes.length), sbU32(dataBytes.length), sbU16(nameBytes.length), sbU16(0), sbU16(0),
+      sbU16(0), sbU16(0), sbU32(0), sbU32(offset));
+    for(j = 0; j < cd.length; j++){ central.push(cd[j]); }
+    for(j = 0; j < nameBytes.length; j++){ central.push(nameBytes[j]); }
+  }
+  var cdStart = out.length;
+  for(j = 0; j < central.length; j++){ out.push(central[j]); }
+  var eocd = sbU32(0x06054B50).concat(sbU16(0), sbU16(0), sbU16(list.length), sbU16(list.length),
+    sbU32(central.length), sbU32(cdStart), sbU16(0));
+  for(j = 0; j < eocd.length; j++){ out.push(eocd[j]); }
+  var bytes = new Uint8Array(out.length);
+  for(j = 0; j < out.length; j++){ bytes[j] = out[j] & 0xFF; }
+  return bytes;
+}
+function exportAllWorkflows(){
+  if(!SB.shots.length){ sbSetStatus('还没有分镜，请先点「生成分镜」'); return; }
+  var resKey = q('sbRes').value, files = [], i;
+  for(i = 0; i < SB.shots.length; i++){
+    files.push({name: 'shot_' + pad2(i + 1) + '.json', data: JSON.stringify(shotWorkflow(SB.shots[i], resKey), null, 2)});
+  }
+  sbDownload('storyboard_workflows.zip', buildZip(files), 'application/zip');
+  q('sbWfStatus').textContent = '已导出 ' + files.length + ' 个镜头工作流到 storyboard_workflows.zip（store 不压缩，解压后每个 JSON 可直接 POST /prompt）';
+}
+
+/* ---------- 调用后端：/api/storyboard（成功才算模型；其余一律规则降级并如实标注） ---------- */
+function sbPostStoryboard(text, model){
+  return new Promise(function(resolve){
+    var done = false;
+    var timer = setTimeout(function(){
+      if(!done){ done = true; resolve({ok: false, error: '请求超时（' + Math.round(SB_TIMEOUT_MS / 1000) + ' 秒）'}); }
+    }, SB_TIMEOUT_MS);
+    function finish(v){ if(!done){ done = true; clearTimeout(timer); resolve(v); } }
+    var body;
+    try { body = JSON.stringify({text: text, model: model || ''}); }
+    catch(e){ finish({ok: false, error: '请求序列化失败：' + (e.message || e)}); return; }
+    try {
+      fetch('/api/storyboard', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: body})
+        .then(function(r){
+          return r.text().then(function(t){
+            var j = null;
+            try { j = JSON.parse(t); } catch(e){ j = null; }
+            return {status: r.status, ok: r.ok, json: j};
+          });
+        })
+        .then(function(res){
+          var j = res.json || {};
+          if(res.ok && j.ok === true && j.shots instanceof Array && j.shots.length){
+            finish({ok: true, shots: j.shots, source: j.source || 'ollama', model: j.model || ''});
+            return;
+          }
+          if(res.ok && j.ok === true){
+            finish({ok: false, error: '后端返回成功但没有 shots', model: j.model || ''});
+            return;
+          }
+          var why;
+          if(!res.json){ why = '响应不是 JSON（HTTP ' + res.status + '）'; }
+          else { why = j.error || j.detail || ('HTTP ' + res.status); }
+          if(res.status === 404){ why = '后端没有 /api/storyboard（HTTP 404）'; }
+          finish({ok: false, error: String(why), model: j.model || ''});
+        })
+        .catch(function(e){ finish({ok: false, error: '网络错误：' + (e && e.message ? e.message : e)}); });
+    } catch(e){ finish({ok: false, error: '无法发起请求：' + (e.message || e)}); }
+  });
+}
+function sbUnload(){
+  try {
+    fetch('/api/unload', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
+      .then(function(){}, function(){});
+  } catch(e){}
+}
+function generateStoryboard(){
+  if(SB.busy){ return; }
+  var text = q('sbText').value.replace(/\r\n?/g, '\n');
+  if(!text.replace(/\s/g, '')){ sbSetStatus('请先粘贴小说文本或选择 .txt 文件'); return; }
+  var chunks = splitNovel(text, SB_MAXLEN);
+  if(!chunks.length){ sbSetStatus('没有可用的文本'); return; }
+  SB.busy = true;
+  SB.shots = [];
+  SB.source = '';
+  SB.model = '';
+  SB.reason = '';
+  SB.chunks = chunks;
+  SB.modelChunks = 0;
+  SB.ruleChunks = 0;
+  SB.backfilled = 0;
+  q('sbRun').disabled = true;
+  q('sbCsv').disabled = true;
+  q('sbMd').disabled = true;
+  q('sbWfAll').disabled = true;
+  q('sbTable').innerHTML = '';
+  q('sbWfJson').textContent = '';
+  updateSbSource();
+  q('sbSource').className = 'sbsrc';
+  q('sbSource').textContent = '生成中…';
+  sbUpdateChunkNote();
+  var model = q('sbModel').value.replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  var stats = {backfill: 0}, reasons = [], seq = [], idx = 0;
+  function done(){
+    SB.shots = seq;
+    for(var i = 0; i < SB.shots.length; i++){ SB.shots[i].no = i + 1; }
+    SB.source = (SB.modelChunks && SB.ruleChunks) ? 'mixed' : (SB.modelChunks ? 'ollama' : 'rule');
+    SB.reason = sbUniqReason(reasons) || (SB.ruleChunks ? 'Ollama 不可用或返回无法解析' : '');
+    SB.backfilled = stats.backfill;
+    SB.busy = false;
+    q('sbRun').disabled = false;
+    renderSbTable();
+    updateSbSource();
+    sbUpdateChunkNote();
+    var has = SB.shots.length > 0;
+    q('sbCsv').disabled = !has;
+    q('sbMd').disabled = !has;
+    q('sbWfAll').disabled = !has;
+    var msg = '完成：共 ' + SB.shots.length + ' 个镜头（模型 ' + SB.modelChunks + ' 块 / 规则 ' + SB.ruleChunks + ' 块）';
+    if(SB.backfilled){ msg += '；' + SB.backfilled + ' 个镜头英文缺失时由本地词典补译'; }
+    if(SB.source === 'rule'){ msg += '；未使用模型：' + (SB.reason || '模型未返回结果'); }
+    sbSetStatus(msg);
+    if(has){ showShotWorkflow(0, false); }
+    if(SB.modelChunks > 0){ sbUnload(); }
+  }
+  function step(){
+    if(idx >= chunks.length){ done(); return; }
+    var i = idx;
+    sbSetStatus('正在生成第 ' + (i + 1) + '/' + chunks.length + ' 块…');
+    sbPostStoryboard(chunks[i].text, model).then(function(res){
+      var got = [], errText = '';
+      if(res.ok){
+        try {
+          for(var k = 0; k < res.shots.length; k++){
+            var s = normalizeShot(res.shots[k], 0, stats);
+            if(s){ got.push(s); }
+          }
+        } catch(e){ got = []; errText = '处理模型输出失败：' + (e.message || e); }
+      }
+      if(got.length){
+        SB.modelChunks += 1;
+        if(!SB.model && res.model){ SB.model = res.model; }
+        for(var a = 0; a < got.length; a++){ seq.push(got[a]); }
+      } else {
+        SB.ruleChunks += 1;
+        if(errText){ reasons.push(errText); }
+        else if(res.ok){ reasons.push('模型返回的 shots 为空'); }
+        else { reasons.push(res.error || '未知原因'); }
+        var rs = ruleShots(chunks[i].text, seq.length + 1);
+        for(var b = 0; b < rs.length; b++){ seq.push(rs[b]); }
+      }
+      idx += 1;
+      sbUpdateChunkNote();
+      step();
+    });
+  }
+  step();
+}
+
+/* ---------- 事件绑定与初始化 ---------- */
+q('sbRun').onclick = generateStoryboard;
+q('sbCsv').onclick = function(){
+  if(!SB.shots.length){ sbSetStatus('还没有分镜，请先点「生成分镜」'); return; }
+  sbDownload('storyboard.csv', '\ufeff' + shotsToCSV(SB.shots), 'text/csv;charset=utf-8');
+  sbSetStatus('已导出 storyboard.csv（' + SB.shots.length + ' 个镜头，UTF-8 BOM）');
+};
+q('sbMd').onclick = function(){
+  if(!SB.shots.length){ sbSetStatus('还没有分镜，请先点「生成分镜」'); return; }
+  sbDownload('storyboard.md', shotsToMarkdown(SB.shots), 'text/markdown;charset=utf-8');
+  sbSetStatus('已导出 storyboard.md（' + SB.shots.length + ' 个镜头）');
+};
+q('sbWfAll').onclick = exportAllWorkflows;
+q('sbFile').onchange = function(){
+  var f = this.files && this.files[0];
+  if(!f){ return; }
+  var reader = new FileReader();
+  reader.onload = function(){
+    var t = String(reader.result === undefined || reader.result === null ? '' : reader.result).replace(/^\ufeff/, '');
+    q('sbText').value = t;
+    sbSetStatus('已读入 ' + f.name + '（' + t.length + ' 字）');
+  };
+  reader.onerror = function(){ sbSetStatus('读取文件失败：' + f.name); };
+  reader.readAsText(f, 'utf-8');
+};
+q('sbTable').oninput = function(ev){
+  var t = ev.target || ev.srcElement;
+  if(!t || !t.getAttribute){ return; }
+  var k = t.getAttribute('data-k'), i = parseInt(t.getAttribute('data-i'), 10);
+  if(!k || !isFinite(i) || !SB.shots[i]){ return; }
+  if(k === 'duration'){ SB.shots[i].duration = clampInt(t.value, 2, 4, 3); }
+  else { SB.shots[i][k] = t.value; }
+};
+q('sbTable').onchange = function(ev){
+  var t = ev.target || ev.srcElement;
+  if(!t || !t.getAttribute || t.getAttribute('data-k') !== 'duration'){ return; }
+  var i = parseInt(t.getAttribute('data-i'), 10);
+  if(!isFinite(i) || !SB.shots[i]){ return; }
+  SB.shots[i].duration = clampInt(t.value, 2, 4, 3);
+  t.value = SB.shots[i].duration;
+};
+q('sbTable').onclick = function(ev){
+  var t = ev.target || ev.srcElement;
+  while(t && t !== this){
+    if(t.getAttribute && t.getAttribute('data-act')){ break; }
+    t = t.parentNode;
+  }
+  if(!t || t === this || !t.getAttribute){ return; }
+  var act = t.getAttribute('data-act'), i = parseInt(t.getAttribute('data-i'), 10);
+  if(!isFinite(i) || !SB.shots[i]){ return; }
+  if(act === 'copy'){ showShotWorkflow(i, true); }
+  else if(act === 'down'){ downloadShotWorkflow(i); }
+};
+function sbLoadConfig(){
+  try {
+    fetch('/api/config', {cache: 'no-store'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        var m = (j && j.ollama_model) ? String(j.ollama_model) : '';
+        if(!m){ return; }
+        var hint = q('sbModelHint');
+        if(hint){ hint.textContent = '后端配置的 Ollama 模型：' + m + '（上面留空即使用它，也可临时覆盖）'; }
+        var inp = q('sbModel');
+        if(inp && inp.placeholder.indexOf('留空') === 0){ inp.placeholder = '留空＝使用后端配置（' + m + '）'; }
+      })
+      .catch(function(){});
+  } catch(e){}
+}
+sbLoadConfig();
 
 if(location.hash === '#selftest'){
   var CASES = ['一个女孩，长发，蓝色眼睛', '一个穿着白色连衣裙的可爱女孩，长发，蓝色眼睛，微笑，站在樱花树下，阳光，柔光，电影感，杰作，最高画质', 'masterpiece, best quality, 8k, 一个女孩', '夕阳下的一只猫', '赛博朋克风格，霓虹灯，雨夜，街道'];
