@@ -2031,7 +2031,7 @@ function uploadImage(blob, filename, cb, err){
     })
     .catch(function(e){ err('上传失败：' + e.message); });
 }
-function tagImage(blob, filename, cb){
+function tagImage(blob, filename, cb, onStage){
   uploadImage(blob, filename, function(name){
     var built = buildTagWorkflow(name);
     if(!built.ok){ cb(built.error || '反推工作流组装失败'); return; }
@@ -2039,7 +2039,10 @@ function tagImage(blob, filename, cb){
     if(check.errors.length){ cb('反推工作流校验未通过：' + check.errors.join('；')); return; }
     submitPrompt(built.wf, function(e, res){
       if(e){ cb(e.text || '提交失败'); return; }
-      pollHistory(res.prompt_id, TAG_TIMEOUT_MS, null, function(pe, entry){
+      if(onStage){ onStage('submitted', res.prompt_id); }
+      pollHistory(res.prompt_id, TAG_TIMEOUT_MS, function(sec){
+        if(onStage){ onStage('tick', sec); }
+      }, function(pe, entry){
         if(pe){ cb(pe.text || '识别失败'); return; }
         cb(null, extractTagText(entry, built.nodeId, built.previewId));
       });
@@ -2136,6 +2139,9 @@ function runReverseImage(file){
     if(err){ revFail(err); return; }
     var tags = cleanTags(text);
     revFinish(tags, '图片反推完成：' + tags.length + ' 个标签');
+  }, function(stage, value){
+    if(stage === 'submitted'){ revStatus('已提交，等待 WD14 识别…'); }
+    else if(stage === 'tick'){ revStatus('WD14 识别中… ' + value + 's'); }
   });
 }
 
