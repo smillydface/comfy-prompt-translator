@@ -11,7 +11,9 @@
   python translator.py --text '...' --llm        # 本机 Ollama 运行时用本地大模型
   python translator.py --unload                  # 立即卸载本地模型，释放显存/内存
   python translator.py --text '...' --negative 'lowres, blurry'   # 自定义负面提示词
-'''
+
+网页里的图片/视频反推与出图，统一走本服务的 /comfy/* 同源反向代理访问本机 ComfyUI
+（默认 127.0.0.1:8188），因此不需要修改 ComfyUI 的跨域设置。'''
 
 import json
 import os
@@ -21,6 +23,7 @@ import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError, URLError
 from urllib.request import Request as UrlRequest, urlopen
 
 try:
@@ -31,6 +34,11 @@ except Exception:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 USER_DICT_PATH = os.path.join(BASE_DIR, 'dict_user.txt')
 CONFIG_PATH = os.path.join(BASE_DIR, 'config.json')
+
+# 本机 ComfyUI 默认地址；/comfy/* 由本服务同源反向代理过去，避免跨端口请求被 403。
+COMFY_BASE = 'http://127.0.0.1:8188'
+COMFY_PREFIX = '/comfy/'
+COMFY_TIMEOUT = 120
 
 DEFAULT_NEGATIVE = (
     'lowres, bad anatomy, bad hands, extra fingers, fewer fingers, missing fingers, '
@@ -1429,6 +1437,18 @@ fetch('/api/config').then(function(r){ return r.json(); }).then(function(d){ $('
 </body>
 </html>'''
 
+def read_page():
+    '''优先读取仓库里的 translator.html（与 index.html 内容一致），缺失时回退内置页面。'''
+    for name in ('translator.html', 'index.html'):
+        path = os.path.join(BASE_DIR, name)
+        if os.path.exists(path):
+            try:
+                with open(path, encoding='utf-8') as f:
+                    return f.read()
+            except Exception:
+                break
+    return INDEX_HTML
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype='application/json; charset=utf-8'):
         data = body if isinstance(body, bytes) else body.encode('utf-8')
@@ -1438,9 +1458,56 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _proxy_comfy(self, method):
+        '''把 /comfy/xxx 原样透传给本机 ComfyUI（默认 127.0.0.1:8188）。
+
+        仅用标准库 urllib：转发方法、查询串、请求体与二进制响应；
+        ComfyUI 未启动时返回清晰的 502 JSON，前端据此提示启动本地服务。
+        '''
+        target = COMFY_BASE + self.path[len(COMFY_PREFIX) - 1:]
+        if method == 'POST':
+            data = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        else:
+            data = None
+        headers = {}
+        for key in ('Content-Type', 'Accept', 'Range'):
+            val = self.headers.get(key)
+            if val:
+                headers[key] = val
+        try:
+            req = UrlRequest(target, data=data, headers=headers, method=method)
+            with urlopen(req, timeout=COMFY_TIMEOUT) as resp:
+                raw = resp.read()
+                ctype = resp.headers.get('Content-Type') or 'application/octet-stream'
+            self._send(200, raw, ctype)
+        except HTTPError as e:
+            raw = b''
+            try:
+                raw = e.read()
+            except Exception:
+                pass
+            ctype = (e.headers.get('Content-Type') if e.headers else None) or 'application/json; charset=utf-8'
+            self._send(e.code, raw or json.dumps({'error': 'ComfyUI 返回 %d' % e.code}).encode('utf-8'), ctype)
+        except (URLError, OSError) as e:
+            reason = getattr(e, 'reason', e)
+            self._send(502, json.dumps({
+                'error': 'ComfyUI 未启动或无法连接',
+                'detail': '%s: %s' % (type(e).__name__, reason),
+                'comfy': COMFY_BASE,
+                'hint': '请先启动 ComfyUI（默认 %s），再回页面点「重新检测」' % COMFY_BASE,
+            }, ensure_ascii=False))
+        except Exception as e:
+            self._send(502, json.dumps({
+                'error': '代理请求失败',
+                'detail': '%s: %s' % (type(e).__name__, e),
+                'comfy': COMFY_BASE,
+            }, ensure_ascii=False))
+
     def do_GET(self):
-        if self.path in ('/', '/index.html'):
-            self._send(200, INDEX_HTML, 'text/html; charset=utf-8')
+        if self.path.startswith(COMFY_PREFIX):
+            self._proxy_comfy('GET')
+        elif self.path in ('/', '/index.html'):
+            self._send(200, read_page(), 'text/html; charset=utf-8')
         elif self.path == '/api/dict':
             content = ''
             if os.path.exists(USER_DICT_PATH):
@@ -1453,6 +1520,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, json.dumps({'error': 'not found'}))
 
     def do_POST(self):
+        # 反代要先于 JSON 解析：/comfy/upload/image 是 multipart，不能按 JSON 读
+        if self.path.startswith(COMFY_PREFIX):
+            self._proxy_comfy('POST')
+            return
         length = int(self.headers.get('Content-Length') or 0)
         try:
             payload = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
@@ -1521,6 +1592,7 @@ def run_server(port, no_open):
     print('  ComfyUI 离线提示词翻译器')
     print('  内置词典 %d 条 · 纯本地 · 无审核过滤' % len(BUILTIN_DICT))
     print('  浏览器访问: %s' % url)
+    print('  ComfyUI 代理: %s/comfy/* -> %s' % (url, COMFY_BASE))
     print('  按 Ctrl+C 退出')
     print('=' * 52)
     if not no_open:
