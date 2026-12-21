@@ -11,7 +11,9 @@
   python translator.py --text '...' --llm        # 本机 Ollama 运行时用本地大模型
   python translator.py --unload                  # 立即卸载本地模型，释放显存/内存
   python translator.py --text '...' --negative 'lowres, blurry'   # 自定义负面提示词
-'''
+
+网页里的图片/视频反推与出图，统一走本服务的 /comfy/* 同源反向代理访问本机 ComfyUI
+（默认 127.0.0.1:8188），因此不需要修改 ComfyUI 的跨域设置。'''
 
 import json
 import os
@@ -21,6 +23,7 @@ import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError, URLError
 from urllib.request import Request as UrlRequest, urlopen
 
 try:
@@ -31,6 +34,33 @@ except Exception:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 USER_DICT_PATH = os.path.join(BASE_DIR, 'dict_user.txt')
 CONFIG_PATH = os.path.join(BASE_DIR, 'config.json')
+
+# 本机 ComfyUI 默认地址；/comfy/* 由本服务同源反向代理过去，避免跨端口请求被 403。
+COMFY_BASE = 'http://127.0.0.1:8188'
+COMFY_PREFIX = '/comfy/'
+COMFY_TIMEOUT = 120
+
+# 本机 Ollama 默认地址：翻译增强与「小说 → 分镜」都走这里。
+OLLAMA_BASE = 'http://127.0.0.1:11434'
+
+STORYBOARD_PROMPT = '''你是资深影视分镜师。把下面这段小说文本拆成 3–6 个分镜镜头，每个镜头用于文生视频模型生成 2–4 秒的片段。
+
+要求：
+1. 只输出 JSON，不得有任何解释、前后缀或 Markdown 代码块。
+2. 顶层输出 {"shots": [...]}，数组长度 3–6。
+3. 每个镜头对象字段齐全：
+   - scene：场景与环境（中文）
+   - characters：出场人物（中文）
+   - action：动作与情节（中文）
+   - shot：镜头语言，如 特写/中景/远景/俯拍/跟拍（中文）
+   - duration：时长，2–4 的整数（秒）
+   - zh_prompt：中文画面提示词，可直接用于绘图/生视频
+   - en_positive：英文正向提示词，英文逗号分隔的标签
+   - en_negative：英文负向提示词，英文逗号分隔的标签，必须包含 blurry、low quality、static、watermark
+4. 镜头按原文顺序排列，覆盖整段文本的主要情节。
+
+小说文本：
+'''
 
 DEFAULT_NEGATIVE = (
     'lowres, bad anatomy, bad hands, extra fingers, fewer fingers, missing fingers, '
@@ -1273,7 +1303,7 @@ def translate_llm(text, timeout=90):
               '仅输出两行，第一行以 POSITIVE: 开头，第二行以 NEGATIVE: 开头，标签用英文逗号分隔。\n\n' + text)
     keep_alive = str(cfg.get('ollama_keep_alive', '0'))
     payload = json.dumps({'model': model, 'stream': False, 'keep_alive': keep_alive, 'options': {'temperature': 0.3}, 'prompt': prompt}).encode('utf-8')
-    req = UrlRequest('http://127.0.0.1:11434/api/generate', data=payload, headers={'Content-Type': 'application/json'})
+    req = UrlRequest(OLLAMA_BASE.rstrip('/') + '/api/generate', data=payload, headers={'Content-Type': 'application/json'})
     try:
         with urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode('utf-8'))
@@ -1291,6 +1321,120 @@ def translate_llm(text, timeout=90):
     if not pos:
         return None, '本地模型未返回有效结果，已回退规则词典引擎'
     return (pos, neg or DEFAULT_NEGATIVE), '本地大模型（Ollama）'
+
+STORYBOARD_FIELDS = ('scene', 'characters', 'action', 'shot', 'zh_prompt', 'en_positive', 'en_negative')
+STORYBOARD_MAX_SHOTS = 8
+
+def _clamp_duration(value):
+    '''duration 统一成 2–4 的整数，解析不了就给默认 3。'''
+    try:
+        num = int(float(str(value).strip()))
+    except Exception:
+        return 3
+    if num < 2:
+        return 2
+    if num > 4:
+        return 4
+    return num
+
+def _normalize_shot(item):
+    '''规范单条镜头；不是对象、或中文/英文正向都为空则丢弃（返回 None）。'''
+    if not isinstance(item, dict):
+        return None
+    fields = {}
+    for key in STORYBOARD_FIELDS:
+        val = item.get(key)
+        fields[key] = '' if val is None else str(val).strip()
+    if not fields['zh_prompt'] and not fields['en_positive']:
+        return None
+    return {
+        'scene': fields['scene'],
+        'characters': fields['characters'],
+        'action': fields['action'],
+        'shot': fields['shot'],
+        'duration': _clamp_duration(item.get('duration')),
+        'zh_prompt': fields['zh_prompt'],
+        'en_positive': fields['en_positive'],
+        'en_negative': fields['en_negative'],
+    }
+
+def _shots_from_obj(obj):
+    '''从已解析的 JSON 里取镜头数组：直接是数组，或对象里的 shots/镜头/storyboard。'''
+    if isinstance(obj, list):
+        return obj
+    if isinstance(obj, dict):
+        for key in ('shots', '镜头', 'storyboard'):
+            val = obj.get(key)
+            if isinstance(val, list):
+                return val
+    return None
+
+def _find_shots(raw):
+    '''尽力从模型输出里提取镜头列表：去围栏 → 整体 json → 对象取 shots → 截取首尾 [] 重试。'''
+    text = raw.strip()
+    text = re.sub(r'^```[A-Za-z]*\s*', '', text)
+    text = re.sub(r'\s*```$', '', text).strip()
+    if not text:
+        return None
+    try:
+        shots = _shots_from_obj(json.loads(text))
+        if shots is not None:
+            return shots
+    except Exception:
+        pass
+    start = text.find('[')
+    end = text.rfind(']')
+    if start != -1 and end > start:
+        try:
+            shots = _shots_from_obj(json.loads(text[start:end + 1]))
+            if shots is not None:
+                return shots
+        except Exception:
+            pass
+    return None
+
+def generate_storyboard(text, model=None, timeout=180):
+    '''调用本机 Ollama，把一段小说文本拆成分镜镜头。
+
+    返回 (shots, model, '')；任何失败都返回 (None, model, 可读中文原因)，由前端降级为规则切分。
+    这里绝不伪造镜头：解析不出有效镜头一律算失败。
+    '''
+    cfg = load_config()
+    model = str(model or '').strip() or cfg.get('ollama_model', 'qwen2.5:7b')
+    keep_alive = str(cfg.get('ollama_story_keep_alive', '10m'))
+    payload = json.dumps({
+        'model': model,
+        'stream': False,
+        'format': 'json',
+        'keep_alive': keep_alive,
+        'options': {'temperature': 0.4},
+        'prompt': STORYBOARD_PROMPT + text,
+    }).encode('utf-8')
+    req = UrlRequest(OLLAMA_BASE.rstrip('/') + '/api/generate', data=payload, headers={'Content-Type': 'application/json'})
+    try:
+        with urlopen(req, timeout=timeout) as r:
+            raw = r.read().decode('utf-8', 'replace')
+    except HTTPError as e:
+        return None, model, '本地 Ollama 调用失败（HTTP %s），已降级为规则切分' % e.code
+    except Exception as e:
+        return None, model, '本地 Ollama 调用失败（%s: %s），已降级为规则切分' % (type(e).__name__, e)
+    try:
+        data = json.loads(raw)
+    except Exception as e:
+        return None, model, '本地 Ollama 返回非 JSON（%s），已降级为规则切分' % type(e).__name__
+    resp = data.get('response') if isinstance(data, dict) else ''
+    if not isinstance(resp, str) or not resp.strip():
+        return None, model, '本地 Ollama 未返回内容，已降级为规则切分'
+    shots = []
+    for item in (_find_shots(resp) or []):
+        shot = _normalize_shot(item)
+        if shot is not None:
+            shots.append(shot)
+        if len(shots) >= STORYBOARD_MAX_SHOTS:
+            break
+    if not shots:
+        return None, model, '本地 Ollama 返回的 JSON 里没有有效镜头，已降级为规则切分'
+    return shots, model, ''
 
 def unload_model():
     '''立即卸载本地 Ollama 模型，释放显存/内存（平时不翻译时模型不驻留）。'''
@@ -1429,6 +1573,18 @@ fetch('/api/config').then(function(r){ return r.json(); }).then(function(d){ $('
 </body>
 </html>'''
 
+def read_page():
+    '''优先读取仓库里的 translator.html（与 index.html 内容一致），缺失时回退内置页面。'''
+    for name in ('translator.html', 'index.html'):
+        path = os.path.join(BASE_DIR, name)
+        if os.path.exists(path):
+            try:
+                with open(path, encoding='utf-8') as f:
+                    return f.read()
+            except Exception:
+                break
+    return INDEX_HTML
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype='application/json; charset=utf-8'):
         data = body if isinstance(body, bytes) else body.encode('utf-8')
@@ -1438,9 +1594,56 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _proxy_comfy(self, method):
+        '''把 /comfy/xxx 原样透传给本机 ComfyUI（默认 127.0.0.1:8188）。
+
+        仅用标准库 urllib：转发方法、查询串、请求体与二进制响应；
+        ComfyUI 未启动时返回清晰的 502 JSON，前端据此提示启动本地服务。
+        '''
+        target = COMFY_BASE + self.path[len(COMFY_PREFIX) - 1:]
+        if method == 'POST':
+            data = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        else:
+            data = None
+        headers = {}
+        for key in ('Content-Type', 'Accept', 'Range'):
+            val = self.headers.get(key)
+            if val:
+                headers[key] = val
+        try:
+            req = UrlRequest(target, data=data, headers=headers, method=method)
+            with urlopen(req, timeout=COMFY_TIMEOUT) as resp:
+                raw = resp.read()
+                ctype = resp.headers.get('Content-Type') or 'application/octet-stream'
+            self._send(200, raw, ctype)
+        except HTTPError as e:
+            raw = b''
+            try:
+                raw = e.read()
+            except Exception:
+                pass
+            ctype = (e.headers.get('Content-Type') if e.headers else None) or 'application/json; charset=utf-8'
+            self._send(e.code, raw or json.dumps({'error': 'ComfyUI 返回 %d' % e.code}).encode('utf-8'), ctype)
+        except (URLError, OSError) as e:
+            reason = getattr(e, 'reason', e)
+            self._send(502, json.dumps({
+                'error': 'ComfyUI 未启动或无法连接',
+                'detail': '%s: %s' % (type(e).__name__, reason),
+                'comfy': COMFY_BASE,
+                'hint': '请先启动 ComfyUI（默认 %s），再回页面点「重新检测」' % COMFY_BASE,
+            }, ensure_ascii=False))
+        except Exception as e:
+            self._send(502, json.dumps({
+                'error': '代理请求失败',
+                'detail': '%s: %s' % (type(e).__name__, e),
+                'comfy': COMFY_BASE,
+            }, ensure_ascii=False))
+
     def do_GET(self):
-        if self.path in ('/', '/index.html'):
-            self._send(200, INDEX_HTML, 'text/html; charset=utf-8')
+        if self.path.startswith(COMFY_PREFIX):
+            self._proxy_comfy('GET')
+        elif self.path in ('/', '/index.html'):
+            self._send(200, read_page(), 'text/html; charset=utf-8')
         elif self.path == '/api/dict':
             content = ''
             if os.path.exists(USER_DICT_PATH):
@@ -1448,11 +1651,18 @@ class Handler(BaseHTTPRequestHandler):
                     content = f.read()
             self._send(200, json.dumps({'content': content}, ensure_ascii=False))
         elif self.path == '/api/config':
-            self._send(200, json.dumps({'negative_template': get_negative_template()}, ensure_ascii=False))
+            self._send(200, json.dumps({
+                'negative_template': get_negative_template(),
+                'ollama_model': load_config().get('ollama_model', 'qwen2.5:7b'),
+            }, ensure_ascii=False))
         else:
             self._send(404, json.dumps({'error': 'not found'}))
 
     def do_POST(self):
+        # 反代要先于 JSON 解析：/comfy/upload/image 是 multipart，不能按 JSON 读
+        if self.path.startswith(COMFY_PREFIX):
+            self._proxy_comfy('POST')
+            return
         length = int(self.headers.get('Content-Length') or 0)
         try:
             payload = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
@@ -1479,6 +1689,23 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/api/config':
             save_negative_template(str(payload.get('negative_template', DEFAULT_NEGATIVE)))
             self._send(200, json.dumps({'ok': True}))
+        elif self.path == '/api/storyboard':
+            text = str(payload.get('text') or '').strip()
+            if not text:
+                self._send(400, json.dumps({'ok': False, 'error': 'text 为空'}, ensure_ascii=False))
+                return
+            text = text[:12000]
+            model_override = str(payload.get('model') or '').strip()
+            shots, model, err = generate_storyboard(text, model_override or None)
+            if not shots:
+                self._send(502, json.dumps({
+                    'ok': False, 'source': 'rule', 'model': model,
+                    'error': err or '本地 Ollama 未返回有效镜头，已降级为规则切分',
+                }, ensure_ascii=False))
+                return
+            self._send(200, json.dumps({
+                'ok': True, 'source': 'ollama', 'model': model, 'shots': shots,
+            }, ensure_ascii=False))
         elif self.path == '/api/unload':
             ok, msg = unload_model()
             self._send(200, json.dumps({'ok': ok, 'message': msg}, ensure_ascii=False))
@@ -1521,6 +1748,7 @@ def run_server(port, no_open):
     print('  ComfyUI 离线提示词翻译器')
     print('  内置词典 %d 条 · 纯本地 · 无审核过滤' % len(BUILTIN_DICT))
     print('  浏览器访问: %s' % url)
+    print('  ComfyUI 代理: %s/comfy/* -> %s' % (url, COMFY_BASE))
     print('  按 Ctrl+C 退出')
     print('=' * 52)
     if not no_open:

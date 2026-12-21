@@ -30,14 +30,62 @@ details { background:var(--panel); border:1px solid var(--line); border-radius:1
 summary { cursor:pointer; font-size:14px; color:var(--dim); }
 .note { color:var(--dim); font-size:12px; margin-top:8px; }
 .hint { color:#e0c060; font-size:12px; }
+select, input[type=number], input[type=text], input:not([type]) { width:100%; background:#0d0f14; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
+select:focus, input:focus { outline:none; border-color:var(--accent); }
+button:disabled { opacity:.45; cursor:not-allowed; filter:none; }
+.conn { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-bottom:10px; }
+.connrow { display:flex; align-items:center; gap:10px; font-size:13px; flex-wrap:wrap; }
+.connrow button { margin-left:auto; }
+.dot { width:9px; height:9px; border-radius:50%; background:#8b93a7; display:inline-block; flex:0 0 auto; }
+.dot.ok { background:#7ee787; }
+.dot.warn { background:#e0c060; }
+.dot.bad { background:#ff7b72; }
+.grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:12px 0; }
+@media (max-width:720px){ .grid { grid-template-columns:1fr 1fr; } }
+.grid label { margin:0; font-size:12px; }
+.grid label input, .grid label select { margin-top:4px; }
+.filebtn { display:inline-block; margin:0; background:transparent; border:1px solid var(--line); color:var(--txt); border-radius:8px; padding:6px 14px; font-size:13px; cursor:pointer; }
+.filebtn input { display:none; }
+.thumbs { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.thumbs img, .thumbs video { max-width:160px; max-height:160px; border-radius:8px; border:1px solid var(--line); }
+.taglist { display:flex; flex-wrap:wrap; gap:6px; }
+.tag { display:inline-flex; align-items:center; gap:5px; background:#2a2233; border:1px solid #5a3f66; color:#d8a7ff; border-radius:999px; padding:2px 10px; font-size:12px; margin:0; cursor:pointer; }
+.tag input { margin:0; width:auto; }
+.tag.off { opacity:.4; }
+pre.json { max-height:420px; overflow:auto; background:#0d0f14; border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:10px; font-size:12px; }
+/* 小说 → 分镜 → 视频工作流 */
+.sbsrc { font-size:13px; font-weight:600; }
+.sbsrc.ok { color:#7ee787; }
+.sbsrc.warn { color:#e0c060; }
+#sbModel { width:220px; }
+@media (max-width:720px){ #sbModel { width:100%; } }
+.sbwrap { overflow-x:auto; margin-top:12px; -webkit-overflow-scrolling:touch; }
+table.sbtable { border-collapse:collapse; min-width:1180px; width:100%; font-size:12px; }
+.sbtable th, .sbtable td { border:1px solid var(--line); padding:6px; vertical-align:top; }
+.sbtable th { background:#1f2431; color:var(--dim); font-weight:600; white-space:nowrap; }
+.sbtable td { background:#0d0f14; }
+.sbtable td.num { width:46px; text-align:center; color:var(--dim); }
+.sbtable td input, .sbtable td textarea { width:100%; min-width:80px; background:#12141a; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:4px 6px; font-size:12px; line-height:1.5; }
+.sbtable td textarea { min-height:52px; resize:vertical; }
+.sbtable td.wfcell { white-space:nowrap; text-align:center; }
+.sbtable td.wfcell button { padding:3px 8px; font-size:12px; border-radius:6px; }
+.sbtable td.prompt { min-width:190px; }
+#sbModels ul { margin:6px 0 0 18px; padding:0; }
+#sbModels li { margin:3px 0; }
+#sbModels code { color:#d8a7ff; word-break:break-all; }
+#sbModels a { color:var(--accent); }
 </style>
 </head>
 <body>
 <div class=wrap>
 <h1>ComfyUI 离线提示词翻译器</h1>
-<div class=sub>纯前端单文件网页 · 双击即用 · 输入中文想法 → 英文正面提示词 + 负面提示词 · 无审核无过滤 · 数据不出本机</div>
-<label>中文想法（逗号/句号分隔的标签或整句描述均可）</label>
-<textarea id=src rows=5 placeholder='例如：一个穿着白色连衣裙的可爱女孩，长发，蓝色眼睛，微笑，站在樱花树下，阳光，柔光，电影感'></textarea>
+<div class=sub>中文想法 → 英文正向/负向提示词 · 图片/视频反推标签 · 按本机硬件生成 API 工作流并直连 ComfyUI · 无审核无过滤</div>
+<div class=conn>
+<div class=connrow><span class=dot id=connDot></span><span id=connText>正在检测本地服务…</span><button class=ghost id=connRetry>重新检测</button></div>
+<div class=note id=connNote></div>
+</div>
+<label>中文想法（逗号/句号分隔的标签或整句描述均可，支持长句）</label>
+<textarea id=src rows=6 placeholder='例如：一个穿着白色连衣裙的可爱女孩，长发，蓝色眼睛，微笑，站在樱花树下，阳光，柔光，电影感'></textarea>
 <div class=row><label style='margin:0'><input type=checkbox id=useOnline> 未命中词用网络词典补翻（MyMemory 免费翻译接口，默认关闭；勾选后仅未命中词联网查询）</label></div>
 <div class=row><button id=go>翻译</button><span id=status class=hint></span></div>
 <div class=out>
@@ -45,6 +93,75 @@ summary { cursor:pointer; font-size:14px; color:var(--dim); }
 <div class='box neg'><h2><span>负向提示词 negative</span><button class=ghost id=copyNeg>复制</button></h2><pre id=neg></pre></div>
 </div>
 <div id=unk style='margin-top:12px'></div>
+<details>
+<summary>小说 → 分镜 → 视频工作流（导出 JSON，不直接执行视频）</summary>
+<label>小说原文（可粘贴整章/整本；自动按章节标题与段落分块，每块 ≤3000 字）</label>
+<textarea id=sbText rows=8 placeholder='把整章或整本小说粘贴到这里，例如：第一章 雨夜……也可以选择 .txt 文件读入。'></textarea>
+<div class=row>
+<label class=filebtn>选择 .txt<input type=file id=sbFile accept='.txt,text/plain'></label>
+<label style='margin:0;font-size:13px'>分辨率 <select id=sbRes style='width:auto;display:inline-block'><option value=832x480 selected>832x480（480p 横屏）</option><option value=480x832>480x832（480p 竖屏）</option></select></label>
+<label style='margin:0;font-size:13px'>模型覆盖 <input id=sbModel placeholder='留空＝使用后端配置'></label>
+</div>
+<div class=row>
+<button id=sbRun>生成分镜</button>
+<button class=ghost id=sbCsv disabled>导出 CSV</button>
+<button class=ghost id=sbMd disabled>导出 Markdown</button>
+<button class=ghost id=sbWfAll disabled>全部工作流 ZIP</button>
+<span id=sbSource class=sbsrc></span>
+</div>
+<div class=hint id=sbStatus></div>
+<div class=hint id=sbModelHint></div>
+<div class=note id=sbChunkNote></div>
+<div id=sbTable class=sbwrap></div>
+<div class=hint id=sbWfStatus>生成分镜后，点表格最后一列的「复制」或「下载」可查看单个镜头的 WAN 2.1 工作流 JSON。</div>
+<pre id=sbWfJson class=json></pre>
+<div id=sbModels class=note>
+<b>模型清单（ComfyUI 核心 WAN 2.1 T2V 1.3B，全部使用核心节点，无需自定义节点；本页只导出 JSON，不下载模型、不提交视频）</b>
+<ul>
+<li><code>wan2.1_t2v_1.3B_fp16.safetensors</code> → <code>ComfyUI/models/diffusion_models/</code> · <a href='https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/blob/main/split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors' target=_blank rel=noopener>HuggingFace 下载</a></li>
+<li><code>umt5_xxl_fp8_e4m3fn_scaled.safetensors</code> → <code>ComfyUI/models/text_encoders/</code> · <a href='https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/blob/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors' target=_blank rel=noopener>HuggingFace 下载</a></li>
+<li><code>wan_2.1_vae.safetensors</code> → <code>ComfyUI/models/vae/</code> · <a href='https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/blob/main/split_files/vae/wan_2.1_vae.safetensors' target=_blank rel=noopener>HuggingFace 下载</a></li>
+</ul>
+显存建议：8G 显存用 480p、2–4 秒、batch 1；显存吃紧时启动 ComfyUI 加 <code>--lowvram</code>；4 秒 65 帧在 8G 上可能偏紧，可先出 2–3 秒。分镜表可直接编辑，改完再复制/下载对应镜头的工作流。
+</div>
+</details>
+<details>
+<summary>图片 / 视频反推提示词（WD14 Tagger，走本机 ComfyUI）</summary>
+<div class=row>
+<label class=filebtn>选择图片<input type=file id=imgFile accept='image/*'></label>
+<label class=filebtn>选择视频<input type=file id=vidFile accept='video/*'></label>
+<label style='margin:0;font-size:13px'>视频抽帧 <select id=frameCount style='width:auto;display:inline-block'><option>4</option><option selected>6</option><option>8</option></select></label>
+<button id=revRun disabled>开始反推</button>
+<span id=revStatus class=hint></span>
+</div>
+<div id=revPreview class=thumbs></div>
+<div class=out id=revOut style='display:none'>
+<div class=box><h2><span>原翻译结果</span></h2><pre id=revPos></pre></div>
+<div class=box><h2><span>反推标签（勾选后合并）</span><button class=ghost id=copyTags>复制全部</button></h2><div id=revTags class=taglist></div></div>
+</div>
+<div class=row><button class=ghost id=mergeBtn disabled>合并勾选标签到正向提示词</button><span id=mergeNote class=hint></span></div>
+<div class=note id=revHint>需要本机 ComfyUI，并已在 ComfyUI 里安装 WD14 Tagger 节点与权重；本页通过本地服务的 /comfy/* 同源代理访问，不需要修改 ComfyUI 的跨域设置。</div>
+</details>
+<details>
+<summary>生成 ComfyUI 工作流并出图（按本机显存与模型族）</summary>
+<div class=grid>
+<label>档位<select id=tier><option value=auto>自动（显存 + 模型族）</option><option value=low>低 · 省显存</option><option value=mid>中 · 标准</option><option value=high>高 · 增强</option><option value=ultra>极高 · 最大</option></select></label>
+<label>模型 ckpt_name<input id=ckpt list=ckptList placeholder='连接 ComfyUI 后自动列出本机模型'></label>
+<label>采样器<select id=sampler><option>euler</option></select></label>
+<label>调度器<select id=sched><option>normal</option></select></label>
+<label>VAE<select id=vae><option value=''>（使用模型自带 VAE）</option></select></label>
+<label>宽<input id=w type=number min=64 max=2048 step=64 value=768></label>
+<label>高<input id=h type=number min=64 max=2048 step=64 value=768></label>
+<label>步数<input id=steps type=number min=1 max=150 value=24></label>
+<label>CFG<input id=cfg type=number min=0 max=30 step=0.5 value=7></label>
+<label>种子<input id=seed type=number></label>
+</div>
+<datalist id=ckptList></datalist>
+<div class=row><button id=wfBuild>生成工作流 JSON</button><button class=ghost id=wfCopy>复制</button><button class=ghost id=wfDownload>下载 .json</button><button id=wfSubmit disabled>提交并轮询出图</button></div>
+<div class=hint id=wfStatus></div>
+<pre id=wfJson class=json></pre>
+<div id=wfOut class=thumbs></div>
+</details>
 <details>
 <summary>自定义词典（每行一条：中文 = 英文，可覆盖内置词典；保存在本浏览器）</summary>
 <textarea id=dict rows=8></textarea>
@@ -55,7 +172,7 @@ summary { cursor:pointer; font-size:14px; color:var(--dim); }
 <textarea id=negTpl rows=4></textarea>
 <div class=row><button class=ghost id=saveNeg>保存模板</button><button class=ghost id=resetNeg>恢复默认</button><span id=negStatus class=hint></span></div>
 </details>
-<div class=note>说明：规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存，默认完全离线、不向任何服务器发送任何文本。负面提示词会按正面内容自动匹配（人物/风景/动物等类别），模板留空即可；也可在下方保存自定义模板。「未命中词用网络词典补翻」默认关闭；只有手动勾选后，词典里没有的词才会发给 MyMemory 免费翻译接口（api.mymemory.translated.net）查询英文翻译。词典里没有的词建议在下方自定义词典中补录，补录后无需联网。代码中无任何审核或过滤逻辑。</div>
+<div class=note>说明：翻译用的规则词典引擎全部在本机浏览器内完成，不使用本地大模型、不占用显存，默认完全离线、不向任何服务器发送任何文本。负面提示词会按正面内容自动匹配（人物/风景/动物等类别），模板留空即可。「未命中词用网络词典补翻」默认关闭；只有手动勾选后，词典里没有的词才会发给 MyMemory 免费翻译接口（api.mymemory.translated.net）查询英文翻译。图片/视频反推与出图需要在本机运行 python translator.py 后访问 http://127.0.0.1:8000（页面通过 /comfy/* 同源代理连本机 ComfyUI）；双击打开或部署在 GitHub Pages 时仅保留翻译与工作流生成、复制、下载，连机入口会自动禁用。代码中无任何审核或过滤逻辑。</div>
 </div>
 <script>
 var DICT = [
@@ -1267,8 +1384,7 @@ function translate(text){
   return [result, allUnknown];
 }
 function negTemplate(pos){ var t = lsGet('negTpl'); return (t === null || t === '') ? dynamicNegative(pos) : t; }
-function copyIt(id){
-  var t = q(id).textContent;
+function copyText(t){
   if(!t){ return; }
   if(navigator.clipboard){ navigator.clipboard.writeText(t); }
   else {
@@ -1280,6 +1396,7 @@ function copyIt(id){
     document.body.removeChild(ta);
   }
 }
+function copyIt(id){ copyText(q(id).textContent); }
 function renderUnknown(u){
   q('unk').innerHTML = u.length ? ('<span class=hint>未命中词：</span>' + u.map(function(w){ return '<span class=chip>' + w + '</span>'; }).join('')) : '';
 }
@@ -1361,6 +1478,1774 @@ q('resetNeg').onclick = function(){
 };
 q('dict').value = lsGet('dictUser') || '';
 q('negTpl').value = lsGet('negTpl') || '';
+/* ================= 本机 ComfyUI 连机（同源反向代理 /comfy/*） =================
+   页面经 translator.py 托管在 127.0.0.1:8000，所有 ComfyUI 请求都走 /comfy/* 同源代理，
+   不直接跨端口访问 8188，因此不需要修改 ComfyUI 的跨域设置。
+   双击打开或 GitHub Pages 上没有代理，检测失败后自动降级为纯前端能力。 */
+var COMFY = {
+  mode: 'unknown',
+  online: false,
+  vramGB: 0,
+  info: null,
+  models: [],
+  samplers: [],
+  schedulers: [],
+  vaes: [],
+  wd14: '',
+  clientId: 'tr_' + Math.random().toString(36).slice(2)
+};
+var REV = { busy:false, file:null, kind:'', tags:[], previewUrl:null, frameUrls:[] };
+var WF = { busy:false, json:null, tier:'auto', meta:null };
+
+function setConn(kind, text, note){
+  q('connDot').className = 'dot' + (kind ? ' ' + kind : '');
+  q('connText').textContent = text;
+  q('connNote').textContent = note || '';
+  var on = (kind === 'ok');
+  q('revRun').disabled = !on || REV.busy;
+  q('wfSubmit').disabled = !on || WF.busy;
+}
+function setOffline(){
+  COMFY.mode = 'offline';
+  COMFY.online = false;
+  setConn('bad', '未检测到本地服务，当前为纯前端模式',
+    '图片/视频反推与出图需要在本机运行 python translator.py，再访问 http://127.0.0.1:8000 。翻译与工作流生成/复制/下载仍可正常使用。');
+}
+function probeComfy(){
+  if(REV.busy || WF.busy){ return; }
+  COMFY.online = false;
+  setConn('', '正在检测本地服务…', '');
+  var p;
+  try { p = fetch('/comfy/system_stats', {cache:'no-store'}); }
+  catch(e){ setOffline(); return; }
+  p.then(function(r){
+    if(r.status === 502){
+      return r.json().then(function(){ return {down:true}; }, function(){ return {down:true}; });
+    }
+    if(!r.ok){ throw new Error('HTTP ' + r.status); }
+    return r.json();
+  }).then(function(res){
+    if(res && res.down){
+      COMFY.mode = 'backend';
+      setConn('warn', '本地服务已就绪，但 ComfyUI 未启动',
+        '请先启动 ComfyUI（默认 http://127.0.0.1:8188），再点「重新检测」。翻译功能不受影响。');
+      return;
+    }
+    var dev = (res && res.devices && res.devices[0]) || {};
+    COMFY.mode = 'backend';
+    COMFY.online = true;
+    COMFY.vramGB = dev.vram_total ? dev.vram_total / 1073741824 : 0;
+    var txt = 'ComfyUI 已连接：' + (dev.name || '未知设备') + (COMFY.vramGB ? (' · 显存 ' + COMFY.vramGB.toFixed(1) + ' GB') : ' · 未读到显存');
+    var ver = (res && res.system && res.system.comfyui_version) ? ('ComfyUI ' + res.system.comfyui_version + ' · ') : '';
+    setConn('ok', txt, ver + '图片/视频反推与工作流出图可用');
+    applyTier(q('tier').value);
+    loadInfo(function(){ applyTier(q('tier').value); });
+  }).catch(function(){ setOffline(); });
+}
+
+/* ---------- /object_info：模型、采样器、WD14 节点全部按本机实际情况读取，不硬编码 ---------- */
+function nodeList(info, cls, name){
+  try {
+    var spec = info[cls].input.required[name];
+    return (spec && spec[0] instanceof Array) ? spec[0].slice() : [];
+  } catch(e){ return []; }
+}
+function findWd14(info){
+  var keys = Object.keys(info || {});
+  for(var i = 0; i < keys.length; i++){
+    if(keys[i].toLowerCase().indexOf('wd14tagger') >= 0){ return keys[i]; }
+  }
+  return '';
+}
+function fillSelect(sel, items, preferred, fallback){
+  var list = (items && items.length) ? items : [fallback];
+  sel.innerHTML = '';
+  for(var i = 0; i < list.length; i++){
+    var o = document.createElement('option');
+    o.value = list[i];
+    o.textContent = list[i];
+    sel.appendChild(o);
+  }
+  sel.value = list.indexOf(preferred) >= 0 ? preferred : list[0];
+  sel.disabled = !(items && items.length);
+}
+function loadInfo(cb){
+  if(COMFY.info){ cb(null, COMFY.info); return; }
+  var p;
+  try { p = fetch('/comfy/object_info', {cache:'no-store'}); }
+  catch(e){ cb(e); return; }
+  p.then(function(r){
+    if(!r.ok){ throw new Error('HTTP ' + r.status); }
+    return r.json();
+  }).then(function(j){
+    COMFY.info = j;
+    COMFY.models = nodeList(j, 'CheckpointLoaderSimple', 'ckpt_name');
+    COMFY.samplers = nodeList(j, 'KSampler', 'sampler_name');
+    COMFY.schedulers = nodeList(j, 'KSampler', 'scheduler');
+    COMFY.vaes = nodeList(j, 'VAELoader', 'vae_name');
+    COMFY.wd14 = findWd14(j);
+    if(COMFY.samplers.length){
+      var prefS = q('sampler').value;
+      if(COMFY.samplers.indexOf(prefS) < 0){ prefS = COMFY.samplers.indexOf('dpmpp_2m') >= 0 ? 'dpmpp_2m' : COMFY.samplers[0]; }
+      fillSelect(q('sampler'), COMFY.samplers, prefS, 'euler');
+    }
+    if(COMFY.schedulers.length){
+      var prefSch = q('sched').value;
+      if(COMFY.schedulers.indexOf(prefSch) < 0){ prefSch = COMFY.schedulers.indexOf('karras') >= 0 ? 'karras' : COMFY.schedulers[0]; }
+      fillSelect(q('sched'), COMFY.schedulers, prefSch, 'normal');
+    }
+    fillVaeSelect();
+    var dl = q('ckptList');
+    dl.innerHTML = '';
+    for(var i = 0; i < COMFY.models.length; i++){
+      var o = document.createElement('option');
+      o.value = COMFY.models[i];
+      dl.appendChild(o);
+    }
+    if(COMFY.models.length && !q('ckpt').value){
+      q('ckpt').value = COMFY.models[0];
+      applyTier(q('tier').value);
+    }
+    q('revHint').textContent = COMFY.wd14
+      ? ('已检测到反推节点：' + COMFY.wd14 + '（权重列表来自本机 ComfyUI）')
+      : '未检测到 WD14 Tagger 节点：请在 ComfyUI 里安装 comfyui-wd14-tagger（含权重）后重启 ComfyUI，再点「重新检测」。';
+    cb(null, j);
+  }).catch(function(e){ cb(e); });
+}
+
+/* ================= 工作流模板：常量 / 模型族 / 参数档位 =================
+   这里只放纯函数与常量，UI 事件只做取值和展示，便于单独测试。 */
+var ALIGN = 64, MIN_SIDE = 64, MAX_SIDE = 2048;
+var POLL_INTERVAL_MS = 1200, POLL_TIMEOUT_MS = 300000, TAG_TIMEOUT_MS = 180000;
+var TURBO_RE = /turbo|lightning|lcm|hyper|schnell|distilled/i;
+
+/* 节点 ID 与标题只在这里定义，组装函数和结果读取都用同一份 */
+var T2I_NODES = { ckpt:'1', pos:'2', neg:'3', latent:'4', sampler:'5', decode:'6', save:'7', vae:'8' };
+var TAG_NODES = { image:'1', tagger:'2', preview:'3' };
+var NODE_TITLES = {
+  ckpt: 'Checkpoint 加载器',
+  pos: '正向提示词 CLIP',
+  neg: '负向提示词 CLIP',
+  latent: '空白潜空间',
+  sampler: 'KSampler 采样器',
+  decode: 'VAE 解码',
+  save: '保存图像',
+  vae: '独立 VAE',
+  tagImage: '加载待反推图片',
+  tagger: 'WD14 Tagger 反推',
+  tagPreview: '预览反推文本'
+};
+var NODE_LABELS = {
+  CheckpointLoaderSimple: 'Checkpoint 加载器',
+  CLIPTextEncode: '文本编码器',
+  KSampler: 'KSampler 采样器',
+  EmptyLatentImage: '空白潜空间',
+  VAEDecode: 'VAE 解码',
+  SaveImage: '保存图像',
+  LoadImage: '加载图片',
+  VAELoader: 'VAE 加载器',
+  PreviewAny: '预览节点'
+};
+var T2I_REQUIRED = ['CheckpointLoaderSimple', 'CLIPTextEncode', 'KSampler', 'EmptyLatentImage', 'VAEDecode', 'SaveImage'];
+var TAG_REQUIRED = ['LoadImage'];
+
+/* 模型族：决定基准分辨率、步数、CFG；档位再按显存缩放。先匹配具体族，generic 兜底。 */
+var MODEL_FAMILIES = [
+  {id:'flux',  name:'Flux',   re:/(^|[^a-z])flux/i, base:1024, steps:20, cfg:1,   minSide:768,
+   note:'Flux 通常需要 UNETLoader + DualCLIPLoader 专用工作流，当前模板按 Checkpoint 处理，仅适合快速验证'},
+  {id:'sdxl',  name:'SDXL',   re:/(sdxl|sd[_-]?xl|xl[_-]?(base|refiner|turbo)|pony|illustrious|animagine|noobai|juggernaut|realvis|dreamshaper[_-]?xl|playground[_-]?v2|kolors)/i, base:1024, steps:28, cfg:6, minSide:768},
+  {id:'sd21',  name:'SD 2.1', re:/(sd[_-]?2[._-]?1|sd21|768[_-]?v|v2[_-]?1)/i, base:768, steps:24, cfg:7, minSide:512},
+  {id:'sd15',  name:'SD 1.5', re:/(sd[_-]?1[._-]?5|sd15|v1[_-]?5|animefull|anything|majicmix|meinamix|toonify|realistic[_-]?vision|dreamshaper|deliberate|epicrealism)/i, base:512, steps:24, cfg:7, minSide:512},
+  {id:'generic', name:'未识别（按 SD1.5 安全档）', re:/.*/, base:512, steps:24, cfg:7, minSide:512}
+];
+
+/* 档位：scale 乘在模型族基准边长上，stepsAdd 叠加在族默认步数上 */
+var TIERS = [
+  {id:'low',   name:'低 · 省显存', minVram:0,  scale:0.75, stepsAdd:-4, sampler:'euler',        sched:'normal'},
+  {id:'mid',   name:'中 · 标准',   minVram:6,  scale:1.00, stepsAdd:0,  sampler:'dpmpp_2m',     sched:'karras'},
+  {id:'high',  name:'高 · 增强',   minVram:10, scale:1.25, stepsAdd:4,  sampler:'dpmpp_2m',     sched:'karras'},
+  {id:'ultra', name:'极高 · 最大', minVram:16, scale:1.50, stepsAdd:8,  sampler:'dpmpp_2m_sde', sched:'karras'}
+];
+
+function tierById(id){
+  if(!id || id === 'auto'){ id = autoTierId(); }
+  for(var i = 0; i < TIERS.length; i++){ if(TIERS[i].id === id){ return TIERS[i]; } }
+  return TIERS[0];
+}
+function autoTierId(){
+  var pick = TIERS[0];
+  for(var i = 0; i < TIERS.length; i++){ if(COMFY.vramGB >= TIERS[i].minVram){ pick = TIERS[i]; } }
+  return pick.id;
+}
+function lowerTierId(id){
+  var cur = tierById(id || autoTierId()), idx = -1;
+  for(var i = 0; i < TIERS.length; i++){ if(TIERS[i].id === cur.id){ idx = i; } }
+  return idx > 0 ? TIERS[idx - 1].id : '';
+}
+function modelFamily(ckptName){
+  var n = String(ckptName || '');
+  for(var i = 0; i < MODEL_FAMILIES.length; i++){
+    if(MODEL_FAMILIES[i].re.test(n)){ return MODEL_FAMILIES[i]; }
+  }
+  return MODEL_FAMILIES[MODEL_FAMILIES.length - 1];
+}
+function alignSide(v){
+  var n = parseInt(v, 10);
+  if(!isFinite(n) || n <= 0){ n = 512; }
+  n = Math.round(n / ALIGN) * ALIGN;
+  return clampInt(n, MIN_SIDE, MAX_SIDE, 512);
+}
+function effectiveParams(tierId, ckptName){
+  var tier = tierById(tierId), fam = modelFamily(ckptName);
+  var side = alignSide(Math.max(fam.minSide, fam.base * tier.scale));
+  var steps = clampInt(fam.steps + tier.stepsAdd, 1, 150, fam.steps);
+  var cfg = fam.cfg, turbo = TURBO_RE.test(String(ckptName || ''));
+  if(turbo){ steps = 8; cfg = 1.5; }
+  return {tier:tier, family:fam, width:side, height:side, steps:steps, cfg:cfg, turbo:turbo};
+}
+function tierSummary(p){
+  var vram = COMFY.vramGB ? (' · 显存 ' + COMFY.vramGB.toFixed(1) + ' GB') : '';
+  var warn = p.family.note ? (' · ' + p.family.note) : '';
+  return '档位：' + p.tier.name + ' · 模型族 ' + p.family.name + ' · ' + p.width + '×' + p.height +
+    ' · ' + p.steps + ' 步 · CFG ' + p.cfg + vram + warn;
+}
+function setSelectValue(sel, value){
+  if(!sel || !value){ return; }
+  var opts = sel.options || [], found = false, i;
+  for(i = 0; i < opts.length; i++){ if(opts[i].value === value){ found = true; break; } }
+  if(!found){
+    sel.innerHTML = '';
+    var o = document.createElement('option');
+    o.value = value;
+    o.textContent = value;
+    sel.appendChild(o);
+  }
+  sel.value = value;
+}
+function fillVaeSelect(){
+  var sel = q('vae');
+  if(!sel){ return; }
+  var cur = sel.value || '', i;
+  sel.innerHTML = '';
+  var empty = document.createElement('option');
+  empty.value = '';
+  empty.textContent = '（使用模型自带 VAE）';
+  sel.appendChild(empty);
+  for(i = 0; i < COMFY.vaes.length; i++){
+    var o = document.createElement('option');
+    o.value = COMFY.vaes[i];
+    o.textContent = COMFY.vaes[i];
+    sel.appendChild(o);
+  }
+  sel.value = (cur && COMFY.vaes.indexOf(cur) >= 0) ? cur : '';
+}
+function applyTier(sel){
+  var id = (!sel || sel === 'auto') ? autoTierId() : sel;
+  var p = effectiveParams(id, q('ckpt').value);
+  q('w').value = p.width;
+  q('h').value = p.height;
+  q('steps').value = p.steps;
+  q('cfg').value = p.cfg;
+  if(COMFY.samplers.length){ fillSelect(q('sampler'), COMFY.samplers, p.tier.sampler, 'euler'); }
+  else { setSelectValue(q('sampler'), p.tier.sampler); }
+  if(COMFY.schedulers.length){ fillSelect(q('sched'), COMFY.schedulers, p.tier.sched, 'normal'); }
+  else { setSelectValue(q('sched'), p.tier.sched); }
+  WF.tier = p.tier.id;
+  q('wfStatus').textContent = tierSummary(p);
+}
+
+/* ---------- API 格式节点与工作流组装 ---------- */
+function apiNode(cls, inputs, title){
+  var out = {}, keys = Object.keys(inputs);
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i], v = inputs[k];
+    // 连线写作 [节点id字符串, 输出槽位整数]；其余数组型控件值必须包成 {__value__: ...}，否则会被当成连线
+    var isLink = (v instanceof Array) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'number';
+    out[k] = ((v instanceof Array) && !isLink) ? {'__value__': v} : v;
+  }
+  return {class_type: cls, inputs: out, _meta: {title: title || cls}};
+}
+function pickCkpt(){
+  var v = q('ckpt').value.trim();
+  if(!v && COMFY.models.length){ v = COMFY.models[0]; q('ckpt').value = v; }
+  return v;
+}
+function pickListValue(sel, list, preferred, fallback){
+  var v = sel ? sel.value : '';
+  if(v){ return v; }
+  if(list && list.length){ return list.indexOf(preferred) >= 0 ? preferred : list[0]; }
+  return fallback;
+}
+function defaultNegative(pos){
+  var custom = negTemplate(pos);
+  return String(custom || '').trim() || DEFAULT_NEG;
+}
+function buildTxt2Img(){
+  ensureTranslation();
+  var pos = q('pos').textContent.trim() || 'masterpiece, best quality';
+  var neg = q('neg').textContent.trim() || defaultNegative(pos);
+  var ckpt = pickCkpt();
+  var p = effectiveParams(WF.tier, ckpt);
+  var seedRaw = q('seed').value;
+  var seed = (String(seedRaw).trim() === '' || !isFinite(parseInt(seedRaw, 10))) ? Math.floor(Math.random() * 2147483647) : clampInt(seedRaw, 0, 4294967295, 0);
+  q('seed').value = seed;
+  var w = alignSide(q('w').value || p.width);
+  var h = alignSide(q('h').value || p.height);
+  q('w').value = w;
+  q('h').value = h;
+  var steps = clampInt(q('steps').value, 1, 150, p.steps);
+  var cfg = parseFloat(q('cfg').value);
+  if(!isFinite(cfg)){ cfg = p.cfg; }
+  var sampler = pickListValue(q('sampler'), COMFY.samplers, p.tier.sampler, 'euler');
+  var sched = pickListValue(q('sched'), COMFY.schedulers, p.tier.sched, 'normal');
+  var vaeName = q('vae') ? q('vae').value : '';
+  var useVae = !!(vaeName && COMFY.info && COMFY.info.VAELoader);
+  var wf = {};
+  wf[T2I_NODES.ckpt] = apiNode('CheckpointLoaderSimple', {ckpt_name: ckpt}, NODE_TITLES.ckpt);
+  wf[T2I_NODES.pos] = apiNode('CLIPTextEncode', {text: pos, clip:[T2I_NODES.ckpt, 1]}, NODE_TITLES.pos);
+  wf[T2I_NODES.neg] = apiNode('CLIPTextEncode', {text: neg, clip:[T2I_NODES.ckpt, 1]}, NODE_TITLES.neg);
+  wf[T2I_NODES.latent] = apiNode('EmptyLatentImage', {width: w, height: h, batch_size: 1}, NODE_TITLES.latent);
+  // seed 之后的 control_after_generate 只是界面控件，API 格式里不写
+  wf[T2I_NODES.sampler] = apiNode('KSampler', {
+    seed: seed,
+    steps: steps,
+    cfg: cfg,
+    sampler_name: sampler,
+    scheduler: sched,
+    denoise: 1,
+    model: [T2I_NODES.ckpt, 0],
+    positive: [T2I_NODES.pos, 0],
+    negative: [T2I_NODES.neg, 0],
+    latent_image: [T2I_NODES.latent, 0]
+  }, NODE_TITLES.sampler);
+  wf[T2I_NODES.decode] = apiNode('VAEDecode', {
+    samples: [T2I_NODES.sampler, 0],
+    vae: useVae ? [T2I_NODES.vae, 0] : [T2I_NODES.ckpt, 2]
+  }, NODE_TITLES.decode);
+  wf[T2I_NODES.save] = apiNode('SaveImage', {filename_prefix: 'comfy_translator', images:[T2I_NODES.decode, 0]}, NODE_TITLES.save);
+  if(useVae){ wf[T2I_NODES.vae] = apiNode('VAELoader', {vae_name: vaeName}, NODE_TITLES.vae); }
+  WF.meta = {tier:p.tier, family:p.family, width:w, height:h, steps:steps, cfg:cfg, sampler:sampler, scheduler:sched, vae:useVae ? vaeName : ''};
+  return wf;
+}
+function buildTagWorkflow(imageName){
+  var cls = COMFY.wd14;
+  if(!cls){ return {ok:false, error:'未检测到 WD14 Tagger 节点：请安装 comfyui-wd14-tagger（含权重）后重启 ComfyUI'}; }
+  var def = (COMFY.info && COMFY.info[cls]) || {};
+  var req = (def.input && def.input.required) || {};
+  var names = Object.keys(req);
+  var tin = {image:[TAG_NODES.image, 0]};
+  for(var i = 0; i < names.length; i++){
+    var n = names[i];
+    if(n === 'image'){ continue; }
+    var spec = req[n] || [];
+    var type = spec[0];
+    var opt = spec[1] || {};
+    if(n === 'model' || n === 'custom_model'){
+      // 权重下拉首项就是本机已装文件
+      if(type instanceof Array && type.length){ tin[n] = opt['default'] || type[0]; }
+      continue;
+    }
+    if(opt['default'] !== undefined){ tin[n] = opt['default']; }
+    else if(n === 'threshold'){ tin[n] = 0.35; }
+    else if(n === 'character_threshold'){ tin[n] = 0.85; }
+    else if(n === 'replace_underscore'){ tin[n] = true; }
+    else if(n === 'trailing_comma'){ tin[n] = false; }
+    else if(n === 'exclude_tags'){ tin[n] = ''; }
+    else if(type instanceof Array && type.length){ tin[n] = type[0]; }
+  }
+  var outs = def.output || [], slot = 0;
+  for(var k = 0; k < outs.length; k++){ if(outs[k] === 'STRING'){ slot = k; break; } }
+  var withPreview = !!(outs.length && COMFY.info && COMFY.info['PreviewAny']);
+  var wf = {};
+  wf[TAG_NODES.image] = apiNode('LoadImage', {image: imageName}, NODE_TITLES.tagImage);
+  wf[TAG_NODES.tagger] = apiNode(cls, tin, NODE_TITLES.tagger);
+  if(withPreview){
+    wf[TAG_NODES.preview] = apiNode('PreviewAny', {source:[TAG_NODES.tagger, slot]}, NODE_TITLES.tagPreview);
+  }
+  return {ok:true, wf:wf, nodeId:TAG_NODES.tagger, previewId:withPreview ? TAG_NODES.preview : '', slot:slot};
+}
+function ensureTranslation(){
+  var src = q('src').value.trim();
+  if(!src || q('pos').textContent.trim()){ return; }
+  var r = translate(src);
+  q('pos').textContent = r[0];
+  q('neg').textContent = negTemplate(r[0]);
+  renderUnknown(r[1]);
+}
+function clampInt(v, lo, hi, dflt){
+  var n = parseInt(v, 10);
+  if(!isFinite(n)){ n = dflt; }
+  return Math.min(hi, Math.max(lo, n));
+}
+function nodeLabel(cls){ return NODE_LABELS[cls] || cls; }
+function findNodeByClass(wf, cls){
+  var ids = Object.keys(wf || {});
+  for(var i = 0; i < ids.length; i++){ if(wf[ids[i]] && wf[ids[i]].class_type === cls){ return ids[i]; } }
+  return '';
+}
+function uniq(list){
+  var out = [], seen = {}, i;
+  for(i = 0; i < list.length; i++){ if(!seen[list[i]]){ seen[list[i]] = 1; out.push(list[i]); } }
+  return out;
+}
+/* 提交前的结构校验：连线目标、关键节点、模型/采样器/调度器/VAE 是否在本机列表里 */
+function workflowErrors(wf, kind){
+  var errors = [], warnings = [], ids = Object.keys(wf || {});
+  if(!ids.length){ return {errors:['工作流为空：没有可提交的节点'], warnings:warnings}; }
+  var i, k, keys, node, id, v;
+  for(i = 0; i < ids.length; i++){
+    id = ids[i];
+    node = wf[id] || {};
+    if(!node.class_type){ errors.push('节点 ' + id + ' 缺少 class_type'); continue; }
+    if(!node.inputs || typeof node.inputs !== 'object'){ errors.push('节点 ' + id + '（' + node.class_type + '）缺少 inputs'); continue; }
+    keys = Object.keys(node.inputs);
+    for(k = 0; k < keys.length; k++){
+      v = node.inputs[keys[k]];
+      if(v instanceof Array && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'number'){
+        if(ids.indexOf(v[0]) < 0){ errors.push('节点 ' + id + ' 的 ' + keys[k] + ' 指向不存在的节点 ' + v[0]); }
+      }
+    }
+    if(COMFY.info && !COMFY.info[node.class_type] && node.class_type !== COMFY.wd14){
+      errors.push('本机 ComfyUI 没有节点 ' + node.class_type + '（' + nodeLabel(node.class_type) + '），请安装后重启 ComfyUI');
+    }
+  }
+  var need = (kind === 'tag') ? TAG_REQUIRED : T2I_REQUIRED;
+  for(i = 0; i < need.length; i++){
+    if(!findNodeByClass(wf, need[i])){ errors.push('缺少关键节点：' + nodeLabel(need[i]) + '（' + need[i] + '）'); }
+  }
+  if(kind === 'tag'){
+    if(!COMFY.wd14){ errors.push('未检测到 WD14 Tagger 节点：请安装 comfyui-wd14-tagger（含权重）后重启 ComfyUI'); }
+  } else {
+    var ckpt = wf[T2I_NODES.ckpt] && wf[T2I_NODES.ckpt].inputs ? wf[T2I_NODES.ckpt].inputs.ckpt_name : '';
+    if(!ckpt){ errors.push('未选择模型：ckpt_name 为空，请连接 ComfyUI 后选择本机模型'); }
+    else if(COMFY.models.length && COMFY.models.indexOf(ckpt) < 0){ errors.push('模型不在本机列表：' + ckpt + '，请重新选择'); }
+    var ks = wf[T2I_NODES.sampler] && wf[T2I_NODES.sampler].inputs;
+    if(ks){
+      if(COMFY.samplers.length && COMFY.samplers.indexOf(ks.sampler_name) < 0){ errors.push('采样器不可用：' + ks.sampler_name + '，请从本机列表选择'); }
+      if(COMFY.schedulers.length && COMFY.schedulers.indexOf(ks.scheduler) < 0){ errors.push('调度器不可用：' + ks.scheduler + '，请从本机列表选择'); }
+    }
+    if(COMFY.info && wf[T2I_NODES.vae]){
+      var vn = wf[T2I_NODES.vae].inputs.vae_name;
+      if(COMFY.vaes.length && COMFY.vaes.indexOf(vn) < 0){ errors.push('VAE 不可用：' + vn + '，请从本机列表选择'); }
+    }
+  }
+  if(!COMFY.info){ warnings.push('未读取到 /object_info，已跳过节点/模型可用性校验（结构校验通过）'); }
+  return {errors:uniq(errors), warnings:uniq(warnings)};
+}
+
+/* ---------- 提交 / 轮询（只用 /history/{id}，不引入 WebSocket） ---------- */
+function isOOM(text){
+  return /out of memory|outofmemory|allocation on device|cublas_status_alloc_failed|not enough memory/i.test(String(text || ''));
+}
+function promptError(j, raw){
+  if(!j){ return 'ComfyUI 拒绝了请求（' + String(raw || '').slice(0, 200) + '）'; }
+  var msg = '未知错误';
+  if(typeof j.error === 'string'){ msg = j.error; }
+  else if(j.error && typeof j.error.message === 'string'){ msg = j.error.message; }
+  var extra = [];
+  if(j.node_errors){
+    var ids = Object.keys(j.node_errors);
+    for(var i = 0; i < ids.length; i++){
+      var ne = j.node_errors[ids[i]] || {};
+      var errs = ne.errors || [];
+      for(var k = 0; k < errs.length; k++){
+        extra.push('节点 ' + ids[i] + (ne.class_type ? ('（' + ne.class_type + '）') : '') + '：' +
+          (errs[k].message || '') + (errs[k].details ? ('（' + errs[k].details + '）') : ''));
+      }
+    }
+  }
+  return '提交被拒绝：' + msg + (extra.length ? ('；' + extra.join('；')) : '');
+}
+function submitPrompt(wf, cb){
+  var body;
+  try { body = JSON.stringify({prompt: wf, client_id: COMFY.clientId}); }
+  catch(e){ cb({text:'工作流序列化失败：' + e.message}); return; }
+  fetch('/comfy/prompt', {method:'POST', headers:{'Content-Type':'application/json'}, body: body})
+    .then(function(r){ return r.text().then(function(t){ return {ok:r.ok, status:r.status, text:t}; }); })
+    .then(function(res){
+      var j = null;
+      try { j = JSON.parse(res.text); } catch(e){ j = null; }
+      if(res.ok && j && j.prompt_id){ cb(null, j); return; }
+      cb({status: res.status, text: promptError(j, res.text), oom: isOOM(res.text)});
+    })
+    .catch(function(e){ cb({text:'提交失败：' + e.message}); });
+}
+function statusMessage(st){
+  var msgs = (st && st.messages) || [];
+  for(var i = 0; i < msgs.length; i++){
+    var m = msgs[i];
+    if(m && m[0] === 'execution_error' && m[1]){
+      return (m[1].exception_type ? (m[1].exception_type + ': ') : '') + (m[1].exception_message || '执行错误');
+    }
+  }
+  return (st && st.status_str) || '执行错误';
+}
+function pollHistory(id, timeoutMs, onTick, cb){
+  var start = Date.now();
+  function tick(){
+    var waited = Date.now() - start;
+    if(waited > timeoutMs){
+      cb({text:'等待超时（' + Math.round(waited / 1000) + 's）：任务可能仍在队列里，可稍后到 ComfyUI 查看'});
+      return;
+    }
+    if(onTick){ onTick(Math.round(waited / 1000)); }
+    fetch('/comfy/history/' + encodeURIComponent(id), {cache:'no-store'})
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var entry = j && j[id];
+        if(!entry){ setTimeout(tick, POLL_INTERVAL_MS); return; }
+        var st = entry.status || {};
+        if(st.status_str === 'error'){
+          cb({text:'执行失败：' + statusMessage(st), oom: isOOM(JSON.stringify(st)), entry: entry});
+          return;
+        }
+        if(st.completed === true || st.status_str === 'success'){
+          cb(null, entry);
+          return;
+        }
+        if(st.completed === undefined && entry.outputs && Object.keys(entry.outputs).length){
+          cb(null, entry);
+          return;
+        }
+        setTimeout(tick, POLL_INTERVAL_MS);
+      })
+      .catch(function(e){ cb({text:'轮询失败：' + e.message}); });
+  }
+  tick();
+}
+
+/* ---------- 反推结果解析 ---------- */
+function collectStrings(v, acc){
+  if(typeof v === 'string'){ acc.push(v); return; }
+  if(!v){ return; }
+  if(v instanceof Array){
+    for(var i = 0; i < v.length; i++){ collectStrings(v[i], acc); }
+    return;
+  }
+  if(typeof v === 'object'){
+    var keys = Object.keys(v);
+    for(var j = 0; j < keys.length; j++){ collectStrings(v[keys[j]], acc); }
+  }
+}
+function cleanTags(s){
+  var out = [], seen = {};
+  String(s || '').split(',').forEach(function(t){
+    t = t.trim().replace(/^[\[\(]+/, '').replace(/[\]\)]+$/, '').trim();
+    var k = t.toLowerCase();
+    if(t && !seen[k]){ seen[k] = 1; out.push(t); }
+  });
+  return out;
+}
+function outputStrings(entry, nodeId){
+  var outs = (entry && entry.outputs) || {};
+  var acc = [];
+  if(nodeId && outs[nodeId]){ collectStrings(outs[nodeId], acc); }
+  return acc;
+}
+function pickTagString(acc){
+  var withComma = '', plain = '';
+  for(var j = 0; j < acc.length; j++){
+    var s = String(acc[j] || '').trim();
+    if(!s || /\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(s)){ continue; }
+    if(s.indexOf(',') >= 0){
+      if(s.length > withComma.length){ withComma = s; }
+    } else if(s.length > 3 && s.length > plain.length){
+      plain = s;
+    }
+  }
+  return withComma || plain;
+}
+/* 优先读 WD14 节点自己的输出；自定义节点结构不同时再扫描其它输出，预览节点不参与 */
+function extractTagText(entry, nodeId, previewId){
+  var text = pickTagString(outputStrings(entry, nodeId));
+  if(text){ return text; }
+  var outs = (entry && entry.outputs) || {};
+  var ids = Object.keys(outs), i;
+  for(i = 0; i < ids.length; i++){
+    if(ids[i] === nodeId || ids[i] === previewId){ continue; }
+    text = pickTagString(outputStrings(entry, ids[i]));
+    if(text){ return text; }
+  }
+  return '';
+}
+
+/* ---------- 上传 / 单张识别 ---------- */
+function uploadImage(blob, filename, cb, err){
+  var fd = new FormData();
+  fd.append('image', blob, filename || 'upload.png');
+  fd.append('overwrite', 'true');
+  fetch('/comfy/upload/image', {method:'POST', body: fd})
+    .then(function(r){ return r.text().then(function(t){ return {ok:r.ok, status:r.status, text:t}; }); })
+    .then(function(res){
+      var j = null;
+      try { j = JSON.parse(res.text); } catch(e){ j = null; }
+      if(!res.ok || !j || !j.name){ err('上传失败：' + String((j && j.error) || ('HTTP ' + res.status))); return; }
+      cb(j.subfolder ? (j.subfolder + '/' + j.name) : j.name);
+    })
+    .catch(function(e){ err('上传失败：' + e.message); });
+}
+function tagImage(blob, filename, cb, onStage){
+  uploadImage(blob, filename, function(name){
+    var built = buildTagWorkflow(name);
+    if(!built.ok){ cb(built.error || '反推工作流组装失败'); return; }
+    var check = workflowErrors(built.wf, 'tag');
+    if(check.errors.length){ cb('反推工作流校验未通过：' + check.errors.join('；')); return; }
+    submitPrompt(built.wf, function(e, res){
+      if(e){ cb(e.text || '提交失败'); return; }
+      if(onStage){ onStage('submitted', res.prompt_id); }
+      pollHistory(res.prompt_id, TAG_TIMEOUT_MS, function(sec){
+        if(onStage){ onStage('tick', sec); }
+      }, function(pe, entry){
+        if(pe){ cb(pe.text || '识别失败'); return; }
+        cb(null, extractTagText(entry, built.nodeId, built.previewId));
+      });
+    });
+  }, function(msg){ cb(msg); });
+}
+
+/* ---------- 反推面板 UI ---------- */
+function revStatus(t){ q('revStatus').textContent = t; }
+function setRevBusy(b){
+  REV.busy = b;
+  q('revRun').disabled = b || !COMFY.online;
+  q('imgFile').disabled = b;
+  q('vidFile').disabled = b;
+}
+function clearPreview(){
+  var box = q('revPreview');
+  if(REV.previewUrl){
+    try { URL.revokeObjectURL(REV.previewUrl); } catch(e){}
+    REV.previewUrl = null;
+  }
+  for(var i = 0; i < REV.frameUrls.length; i++){
+    try { URL.revokeObjectURL(REV.frameUrls[i]); } catch(e){}
+  }
+  REV.frameUrls = [];
+  box.innerHTML = '';
+}
+function showPreview(file, kind){
+  clearPreview();
+  var url = URL.createObjectURL(file);
+  REV.previewUrl = url;
+  var el;
+  if(kind === 'video'){
+    el = document.createElement('video');
+    el.controls = true;
+    el.muted = true;
+    el.src = url;
+  } else {
+    el = document.createElement('img');
+    el.src = url;
+    el.alt = '待反推图片';
+  }
+  q('revPreview').appendChild(el);
+}
+function renderFrames(frames){
+  clearPreview();
+  for(var i = 0; i < frames.length; i++){
+    var img = document.createElement('img');
+    img.src = frames[i].url;
+    img.alt = '抽帧 ' + (i + 1);
+    q('revPreview').appendChild(img);
+    REV.frameUrls.push(frames[i].url);
+  }
+}
+function renderRev(srcText, tags){
+  q('revOut').style.display = '';
+  q('revPos').textContent = srcText || '（暂无翻译结果：先在上方输入中文想法并点「翻译」）';
+  var box = q('revTags');
+  box.innerHTML = '';
+  REV.tags = tags || [];
+  if(!REV.tags.length){
+    box.innerHTML = '<span class=hint>未识别到标签</span>';
+    q('mergeBtn').disabled = true;
+    return;
+  }
+  for(var i = 0; i < REV.tags.length; i++){
+    var label = document.createElement('label');
+    label.className = 'tag';
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = true;
+    var span = document.createElement('span');
+    span.textContent = REV.tags[i];
+    label.appendChild(cb);
+    label.appendChild(span);
+    box.appendChild(label);
+  }
+  q('mergeBtn').disabled = false;
+}
+function revFail(msg){
+  setRevBusy(false);
+  revStatus('反推失败：' + msg);
+}
+function revFinish(tags, note){
+  setRevBusy(false);
+  revStatus(note);
+  var src = q('pos').textContent.trim();
+  if(!src){ src = translate(q('src').value)[0] || ''; }
+  renderRev(src, tags);
+}
+function runReverseImage(file){
+  revStatus('上传图片到 ComfyUI…');
+  tagImage(file, file.name || 'upload.png', function(err, text){
+    if(err){ revFail(err); return; }
+    var tags = cleanTags(text);
+    revFinish(tags, '图片反推完成：' + tags.length + ' 个标签');
+  }, function(stage, value){
+    if(stage === 'submitted'){ revStatus('已提交，等待 WD14 识别…'); }
+    else if(stage === 'tick'){ revStatus('WD14 识别中… ' + value + 's'); }
+  });
+}
+
+/* ---------- 视频抽帧：<video> + canvas，长边 768，帧间去重 ---------- */
+function extractFrames(file, count, cb){
+  var url = URL.createObjectURL(file);
+  var v = document.createElement('video');
+  v.preload = 'auto';
+  v.muted = true;
+  v.src = url;
+  v.style.display = 'none';
+  document.body.appendChild(v);
+  var ended = false, started = false;
+  var canvas = document.createElement('canvas');
+  var ctx = canvas.getContext('2d');
+  var small = document.createElement('canvas');
+  small.width = 16;
+  small.height = 16;
+  var sctx = small.getContext('2d');
+  var timer = setTimeout(function(){ stop('读取视频超时（浏览器可能不支持该编码，建议 MP4/H.264）'); }, 25000);
+  function stop(err, frames){
+    if(ended){ return; }
+    ended = true;
+    clearTimeout(timer);
+    try { URL.revokeObjectURL(url); } catch(e){}
+    if(v.parentNode){ v.parentNode.removeChild(v); }
+    cb(err || null, frames || []);
+  }
+  v.onerror = function(){ stop('无法加载视频（建议 MP4/H.264，且浏览器需能直接播放）'); };
+  v.onloadedmetadata = function(){ if(v.videoWidth){ start(); } };
+  v.onloadeddata = function(){ start(); };
+  function start(){
+    if(started || ended){ return; }
+    if(!v.videoWidth || !v.videoHeight){ return; }
+    started = true;
+    var dur = v.duration;
+    if(!isFinite(dur) || dur <= 0){ stop('无法读取视频时长'); return; }
+    var n = Math.max(4, Math.min(8, count));
+    var times = [], frames = [], sigs = [], idx = 0, seeking = false, i;
+    for(i = 0; i < n; i++){
+      var t = dur * (0.04 + 0.92 * (n === 1 ? 0.5 : i / (n - 1)));
+      times.push(Math.max(0.01, Math.min(dur - 0.03, t)));
+    }
+    function meanOf(sig){
+      var s = 0, p;
+      for(p = 0; p < sig.length; p++){ s += sig[p]; }
+      return s / sig.length;
+    }
+    function diffOf(a, b){
+      var s = 0, p;
+      for(p = 0; p < a.length; p++){ s += Math.abs(a[p] - b[p]); }
+      return s / a.length;
+    }
+    function signature(){
+      sctx.drawImage(v, 0, 0, 16, 16);
+      var data = sctx.getImageData(0, 0, 16, 16).data;
+      var sig = [], p;
+      for(p = 0; p < data.length; p += 4){
+        sig.push((data[p] * 299 + data[p + 1] * 587 + data[p + 2] * 114) / 1000);
+      }
+      return sig;
+    }
+    function capture(){
+      var vw = v.videoWidth, vh = v.videoHeight;
+      if(!vw || !vh){ idx++; seekNext(); return; }
+      var longSide = Math.max(vw, vh);
+      var scale = longSide > 768 ? (768 / longSide) : 1;
+      var w = Math.max(2, Math.round(vw * scale));
+      var h = Math.max(2, Math.round(vh * scale));
+      canvas.width = w;
+      canvas.height = h;
+      ctx.drawImage(v, 0, 0, w, h);
+      var sig = signature();
+      var dup = sigs.length && diffOf(sig, sigs[sigs.length - 1]) < 2.5;
+      if(meanOf(sig) < 4 || dup){ idx++; seekNext(); return; }
+      sigs.push(sig);
+      canvas.toBlob(function(blob){
+        if(blob){ frames.push({blob: blob, url: URL.createObjectURL(blob)}); }
+        idx++;
+        seekNext();
+      }, 'image/jpeg', 0.85);
+    }
+    function seekNext(){
+      if(ended){ return; }
+      if(idx >= times.length){ stop(null, frames); return; }
+      revStatus('正在抽取第 ' + (idx + 1) + '/' + times.length + ' 帧…');
+      seeking = true;
+      try { v.currentTime = times[idx]; }
+      catch(e){ seeking = false; idx++; seekNext(); }
+    }
+    v.onseeked = function(){
+      if(!seeking){ return; }
+      seeking = false;
+      capture();
+    };
+    seekNext();
+  }
+}
+function mergeVideoTags(order, map, total){
+  var list = [], minN = (total >= 4) ? 2 : 1, i;
+  for(i = 0; i < order.length; i++){
+    if(map[order[i]].n >= minN){ list.push(map[order[i]]); }
+  }
+  if(!list.length){
+    for(i = 0; i < order.length; i++){ list.push(map[order[i]]); }
+  }
+  list.sort(function(a, b){ return (b.n - a.n) || (a.i - b.i); });
+  var out = [];
+  for(i = 0; i < list.length; i++){ out.push(list[i].name); }
+  return out;
+}
+function runReverseVideo(file){
+  var count = parseInt(q('frameCount').value, 10) || 6;
+  revStatus('正在抽取视频帧…');
+  extractFrames(file, count, function(err, frames){
+    if(err){ revFail(err); return; }
+    if(!frames.length){ revFail('没有抽到有效帧（视频可能全黑或时长过短）'); return; }
+    renderFrames(frames);
+    revStatus('抽到 ' + frames.length + ' 帧（已去重），开始逐帧反推…');
+    var i = 0, total = frames.length, okCount = 0, lastErr = '';
+    var map = {}, order = [];
+    function nextFrame(){
+      if(i >= total){
+        if(!okCount){ revFail(lastErr || '全部帧识别失败'); return; }
+        var merged = mergeVideoTags(order, map, total);
+        revFinish(merged, '视频反推完成：' + total + ' 帧 → ' + okCount + ' 帧有效，合并 ' + merged.length + ' 个标签');
+        return;
+      }
+      var idx = i;
+      revStatus('第 ' + (idx + 1) + '/' + total + ' 帧识别中…');
+      tagImage(frames[idx].blob, 'frame_' + (idx + 1) + '.jpg', function(e, text){
+        if(e){ lastErr = e; }
+        else {
+          okCount++;
+          cleanTags(text).forEach(function(t){
+            var k = t.toLowerCase();
+            if(!map[k]){ map[k] = {name: t, n: 0, i: order.length}; order.push(k); }
+            map[k].n++;
+          });
+        }
+        i++;
+        nextFrame();
+      });
+    }
+    nextFrame();
+  });
+}
+
+/* ---------- 工作流出图 ---------- */
+function renderImages(entry){
+  var outs = (entry && entry.outputs) || {};
+  var ids = Object.keys(outs), n = 0, box = q('wfOut');
+  box.innerHTML = '';
+  for(var i = 0; i < ids.length; i++){
+    var imgs = outs[ids[i]].images || [];
+    for(var j = 0; j < imgs.length; j++){
+      var f = imgs[j];
+      var url = '/comfy/view?filename=' + encodeURIComponent(f.filename) +
+        '&subfolder=' + encodeURIComponent(f.subfolder || '') +
+        '&type=' + encodeURIComponent(f.type || 'output');
+      var a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      var img = document.createElement('img');
+      img.src = url;
+      img.alt = '生成结果';
+      a.appendChild(img);
+      box.appendChild(a);
+      n++;
+    }
+  }
+  if(!n){ box.innerHTML = '<span class=hint>未收到图片输出</span>'; }
+  return n;
+}
+function finishSubmit(msg, entry){
+  WF.busy = false;
+  q('wfSubmit').disabled = !COMFY.online;
+  if(msg){ q('wfStatus').textContent = msg; return; }
+  var n = renderImages(entry);
+  q('wfStatus').textContent = n ? ('完成：收到 ' + n + ' 张图（点图可放大）') : '完成，但没有图片输出';
+}
+function retryLower(tierId, why){
+  var lower = lowerTierId(tierId);
+  if(!lower){ finishSubmit('显存不足，且已是最低档无法再降：' + why); return; }
+  q('wfStatus').textContent = '显存不足，自动降一档（' + tierById(tierId).name + ' → ' + tierById(lower).name + '）重试一次…';
+  applyTier(lower);
+  var wf = buildTxt2Img();
+  WF.json = wf;
+  q('wfJson').textContent = JSON.stringify(wf, null, 2);
+  runSubmit(wf, tierById(lower).id, true);
+}
+function runSubmit(wf, tierId, retried){
+  var check = workflowErrors(wf, 't2i');
+  if(check.errors.length){ finishSubmit('工作流校验未通过：' + check.errors.join('；')); return; }
+  q('wfStatus').textContent = check.warnings.length
+    ? ('校验提示：' + check.warnings.join('；') + '；已提交，等待 ComfyUI 执行…')
+    : '已提交，等待 ComfyUI 执行…';
+  submitPrompt(wf, function(err, res){
+    if(err){
+      if(err.oom && !retried){ retryLower(tierId, err.text); return; }
+      finishSubmit(err.text || '提交失败');
+      return;
+    }
+    var pid = res.prompt_id;
+    q('wfStatus').textContent = '排队中（prompt_id ' + pid.slice(0, 8) + '…），轮询 /history…';
+    pollHistory(pid, POLL_TIMEOUT_MS, function(sec){
+      q('wfStatus').textContent = '生成中… ' + sec + 's（prompt_id ' + pid.slice(0, 8) + '…）';
+    }, function(perr, entry){
+      if(perr){
+        if(perr.oom && !retried){ retryLower(tierId, perr.text); return; }
+        finishSubmit(perr.text || '执行失败');
+        return;
+      }
+      finishSubmit(null, entry);
+    });
+  });
+}
+
+/* ---------- 事件绑定 ---------- */
+q('connRetry').onclick = probeComfy;
+q('imgFile').onchange = function(){
+  var f = this.files && this.files[0];
+  if(!f){ return; }
+  REV.file = f;
+  REV.kind = 'image';
+  showPreview(f, 'image');
+  revStatus('已选择图片：' + f.name);
+};
+q('vidFile').onchange = function(){
+  var f = this.files && this.files[0];
+  if(!f){ return; }
+  REV.file = f;
+  REV.kind = 'video';
+  showPreview(f, 'video');
+  revStatus('已选择视频：' + f.name + '（将抽取 ' + q('frameCount').value + ' 帧）');
+};
+q('revRun').onclick = function(){
+  if(REV.busy){ return; }
+  if(!COMFY.online){ revStatus('需要本机服务：运行 python translator.py 后访问 http://127.0.0.1:8000'); return; }
+  if(!REV.file){ revStatus('请先选择图片或视频'); return; }
+  setRevBusy(true);
+  revStatus('准备中…');
+  loadInfo(function(err){
+    if(err){ revFail('读取本机节点信息失败：' + (err.message || err)); return; }
+    if(!COMFY.wd14){ revFail('未检测到 WD14 Tagger 节点，请先在 ComfyUI 安装 comfyui-wd14-tagger（含权重）后重启'); return; }
+    ensureTranslation();
+    if(REV.kind === 'video'){ runReverseVideo(REV.file); }
+    else { runReverseImage(REV.file); }
+  });
+};
+q('copyTags').onclick = function(){ copyText(REV.tags.join(', ')); };
+q('mergeBtn').onclick = function(){
+  var boxes = q('revTags').getElementsByTagName('input');
+  var chosen = [], i;
+  for(i = 0; i < boxes.length; i++){
+    if(boxes[i].checked && REV.tags[i]){ chosen.push(REV.tags[i]); }
+  }
+  if(!chosen.length){ q('mergeNote').textContent = '没有勾选任何标签'; return; }
+  var cur = q('pos').textContent.trim();
+  var have = {};
+  cur.split(',').forEach(function(t){ var k = t.trim().toLowerCase(); if(k){ have[k] = 1; } });
+  var add = [];
+  chosen.forEach(function(t){
+    var k = t.toLowerCase();
+    if(!have[k]){ have[k] = 1; add.push(t); }
+  });
+  var merged = cur + (cur && add.length ? ', ' : '') + add.join(', ');
+  q('pos').textContent = merged;
+  q('neg').textContent = negTemplate(merged);
+  q('mergeNote').textContent = add.length ? ('已合并 ' + add.length + ' 个新标签（负向提示词已同步更新）') : '这些标签已在正向提示词里';
+};
+q('ckpt').onchange = function(){ applyTier(q('tier').value); WF.json = null; };
+q('tier').onchange = function(){ applyTier(this.value); WF.json = null; };
+q('wfBuild').onclick = function(){
+  var wf = buildTxt2Img();
+  WF.json = wf;
+  q('wfJson').textContent = JSON.stringify(wf, null, 2);
+  var check = workflowErrors(wf, 't2i'), note = [];
+  if(WF.meta){ note.push(WF.meta.family.name + ' · ' + WF.meta.width + '×' + WF.meta.height + ' · ' + WF.meta.steps + ' 步 · CFG ' + WF.meta.cfg); }
+  if(!q('ckpt').value.trim()){ note.push('模型名为空，连接 ComfyUI 后请选择本机模型'); }
+  if(check.warnings.length){ note.push(check.warnings.join('；')); }
+  if(check.errors.length){ note.push('待修正：' + check.errors.join('；')); }
+  q('wfStatus').textContent = '已生成 API 格式工作流（' + Object.keys(wf).length + ' 个节点）' +
+    (note.length ? '：' + note.join(' · ') : '') + '。可直接 POST /prompt；节点带 _meta.title，也便于在 ComfyUI 前端对照。';
+};
+q('wfCopy').onclick = function(){
+  if(!WF.json){ q('wfStatus').textContent = '请先生成工作流'; return; }
+  copyText(q('wfJson').textContent);
+  q('wfStatus').textContent = '已复制工作流 JSON';
+};
+q('wfDownload').onclick = function(){
+  if(!WF.json){ q('wfStatus').textContent = '请先生成工作流'; return; }
+  var blob = new Blob([q('wfJson').textContent], {type:'application/json'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'comfy_workflow_api.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  q('wfStatus').textContent = '已下载 comfy_workflow_api.json';
+};
+q('wfSubmit').onclick = function(){
+  if(WF.busy){ return; }
+  if(!COMFY.online){ q('wfStatus').textContent = '需要本机服务：运行 python translator.py 后访问 http://127.0.0.1:8000'; return; }
+  if(!q('ckpt').value.trim()){ q('wfStatus').textContent = '请先选择模型（连接 ComfyUI 后下拉里是本机已装模型）'; return; }
+  WF.busy = true;
+  q('wfSubmit').disabled = true;
+  q('wfOut').innerHTML = '';
+  q('wfStatus').textContent = '读取本机节点与模型列表…';
+  loadInfo(function(err){
+    if(err){
+      WF.busy = false;
+      q('wfSubmit').disabled = !COMFY.online;
+      q('wfStatus').textContent = '读取本机 /object_info 失败：' + (err.message || err) + '。可先点「重新检测」再试。';
+      return;
+    }
+    ensureTranslation();
+    var wf = buildTxt2Img();
+    WF.json = wf;
+    q('wfJson').textContent = JSON.stringify(wf, null, 2);
+    runSubmit(wf, WF.tier, false);
+  });
+};
+
+q('seed').value = Math.floor(Math.random() * 1000000000);
+applyTier('auto');
+probeComfy();
+
+/* ================= 小说 → 分镜 → 视频工作流（只导出 JSON，不提交视频） =================
+   分块 → 逐块 POST /api/storyboard（本机 Ollama）→ 失败或无后端时用规则切分，
+   界面如实标注来源；分镜表可编辑，可导出 CSV / Markdown，并为每个镜头导出 WAN 2.1 工作流。 */
+var SB = { shots:[], source:'', model:'', chunks:[], modelChunks:0, ruleChunks:0, reason:'', busy:false, backfilled:0 };
+var SB_MAXLEN = 3000, SB_MINTAIL = 200, SB_TIMEOUT_MS = 180000;
+var SB_RES = { '832x480': {width:832, height:480}, '480x832': {width:480, height:832} };
+/* 章节标题：第X章/节/回/卷/部/篇，X 为阿拉伯数字或中文数字，整行匹配 */
+var SB_CHAPTER_RE = /^[ \t\u3000]*(第[0-9０-９零〇一二三四五六七八九十百千万两]+[章节回卷部篇][^\n]{0,40})$/gm;
+var SB_SCENE_WORDS = [
+  '街道','城市','森林','树林','房间','教室','办公室','咖啡厅','餐厅','学校','医院','车站','码头',
+  '河边','海边','海滩','山顶','山谷','田野','草原','沙漠','雪地','天空','屋顶','走廊','庭院','花园',
+  '阳台','地下室','实验室','战场','公交车','火车','汽车','雨中','雪中','夜晚','黄昏','清晨','月光下','窗前','门口'
+];
+var SB_CHAR_WORDS = [
+  '女孩','男孩','少女','少年','女人','男人','老人','老妇','母亲','父亲','孩子','学生们','人群',
+  '士兵','警察','医生','护士','老师','司机','商人','旅行者','猫','狗','鸟','马'
+];
+var SB_ACTION_WORDS = [
+  '奔跑','追逐','走过','走上','走进','穿过','停下','跑','走','站','坐','躺','看','望','凝视','说','喊',
+  '笑','哭','转身','回头','抬头','低头','推开','打开','拿起','放下','挥舞','拥抱','跳','爬','挥手','点头','摇头','握','写','吃','喝'
+];
+var SB_SHOT_WORDS = ['远景','全景','中景','近景','特写'];
+var SB_MOVE_WORDS = ['固定','推镜','拉镜','摇镜','跟拍'];
+var SB_MOVE_EN = { '固定':'static camera', '推镜':'slow push in', '拉镜':'slow pull out', '摇镜':'panning camera', '跟拍':'tracking shot' };
+
+function pad2(n){
+  n = parseInt(n, 10);
+  if(!isFinite(n) || n < 0){ n = 0; }
+  return n < 10 ? ('0' + n) : ('' + n);
+}
+function esc(v){
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+function sbSetStatus(t){ var el = q('sbStatus'); if(el){ el.textContent = t || ''; } }
+function sbSetChunkNote(t){ var el = q('sbChunkNote'); if(el){ el.textContent = t || ''; } }
+function sbDownload(filename, content, type){
+  var blob = new Blob([content], {type: type || 'application/octet-stream'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+}
+
+/* ---------- 分块：先按章节标题切，再按段落/句子累积到 maxLen ---------- */
+function sbSplitSentences(text){
+  var out = [], buf = '', ch;
+  for(var i = 0; i < text.length; i++){
+    ch = text.charAt(i);
+    buf += ch;
+    if(ch === '。' || ch === '！' || ch === '？' || ch === '；' || ch === '!' || ch === '?' || ch === ';'){
+      out.push(buf);
+      buf = '';
+    }
+  }
+  if(buf.replace(/\s/g, '')){ out.push(buf); }
+  return out.filter(function(s){ return !!(s && s.replace(/\s/g, '')); });
+}
+function sbHardCut(s, maxLen){
+  var out = [];
+  for(var i = 0; i < s.length; i += maxLen){ out.push(s.slice(i, i + maxLen)); }
+  return out;
+}
+/* 段落累积：空行分段；单段过长再按句号/问号/感叹号切；仍超长则硬切 */
+function sbBlocks(body, maxLen){
+  var paras = String(body || '').split(/\n[ \t\u3000]*\n/), blocks = [], i, j, k;
+  for(i = 0; i < paras.length; i++){
+    var p = paras[i].replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    if(!p){ continue; }
+    if(p.length <= maxLen){ blocks.push(p); continue; }
+    var sents = sbSplitSentences(p), cur = '';
+    for(j = 0; j < sents.length; j++){
+      var s = sents[j];
+      if(s.length > maxLen){
+        if(cur.replace(/\s/g, '')){ blocks.push(cur); cur = ''; }
+        var pieces = sbHardCut(s, maxLen);
+        for(k = 0; k < pieces.length; k++){ blocks.push(pieces[k]); }
+        continue;
+      }
+      if(cur && (cur.length + s.length) > maxLen){ blocks.push(cur); cur = ''; }
+      cur += s;
+    }
+    if(cur.replace(/\s/g, '')){ blocks.push(cur); }
+  }
+  return blocks;
+}
+/* 同章末尾不足 200 字的碎片：能并就并入上一块，否则从上一块挪一点文字平衡，避免碎片单独成块 */
+function sbFixTail(list, maxLen){
+  if(list.length < 2){ return; }
+  var last = list[list.length - 1], prev = list[list.length - 2];
+  if(last.text.length >= SB_MINTAIL){ return; }
+  if(prev.text.length + 1 + last.text.length <= maxLen){
+    prev.text = prev.text + '\n' + last.text;
+    list.pop();
+    return;
+  }
+  var need = SB_MINTAIL - last.text.length;
+  if(need > 0 && (prev.text.length - need) >= SB_MINTAIL){
+    var cut = prev.text.length - need;
+    var moved = prev.text.slice(cut);
+    prev.text = prev.text.slice(0, cut).replace(/[\s\u3000]+$/, '');
+    last.text = moved.replace(/^[\s\u3000]+/, '') + '\n' + last.text;
+  }
+}
+function packSection(title, text, maxLen, out){
+  var local = [], blocks = sbBlocks(text, maxLen), cur = '', i;
+  for(i = 0; i < blocks.length; i++){
+    var b = blocks[i];
+    if(!b){ continue; }
+    if(!cur){ cur = b; continue; }
+    if(cur.length + 1 + b.length <= maxLen){ cur += '\n' + b; }
+    else { local.push({title: title, text: cur}); cur = b; }
+  }
+  if(cur){ local.push({title: title, text: cur}); }
+  sbFixTail(local, maxLen);
+  for(i = 0; i < local.length; i++){ out.push(local[i]); }
+}
+function splitNovel(text, maxLen){
+  maxLen = maxLen || SB_MAXLEN;
+  var src = String(text === undefined || text === null ? '' : text).replace(/\r\n?/g, '\n');
+  var sections = [], re = new RegExp(SB_CHAPTER_RE.source, 'gm'), m, last = 0, title = '';
+  while((m = re.exec(src))){
+    var before = src.slice(last, m.index);
+    if(before.replace(/\s/g, '')){ sections.push({title: title, text: before}); }
+    title = m[1].replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    last = m.index + m[0].length;
+    if(m[0].length === 0){ re.lastIndex += 1; }
+  }
+  var rest = src.slice(last);
+  if(rest.replace(/\s/g, '') || !sections.length){ sections.push({title: title, text: rest}); }
+  var chunks = [];
+  for(var i = 0; i < sections.length; i++){ packSection(sections[i].title, sections[i].text, maxLen, chunks); }
+  if(!chunks.length && src.replace(/\s/g, '')){ chunks.push({title: '', text: src.replace(/^\s+|\s+$/g, '')}); }
+  return chunks;
+}
+
+/* ---------- 规则分镜（模型不可用时的降级路径，绝不冒充模型输出） ---------- */
+function sbFindWord(text, words){
+  for(var i = 0; i < words.length; i++){ if(text.indexOf(words[i]) >= 0){ return words[i]; } }
+  return '';
+}
+function sbFindWords(text, words, limit){
+  var out = [];
+  for(var i = 0; i < words.length && out.length < limit; i++){
+    var w = words[i];
+    if(text.indexOf(w) < 0){ continue; }
+    var dup = false;
+    for(var j = 0; j < out.length; j++){
+      if(out[j].indexOf(w) >= 0 || w.indexOf(out[j]) >= 0){ dup = true; break; }
+    }
+    if(!dup){ out.push(w); }
+  }
+  return out;
+}
+function sbClip(s, n){
+  s = String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  return s.length > n ? (s.slice(0, n) + '…') : s;
+}
+function sbPickMove(text, i){
+  if(/追|跑|奔|走|跟随|一路/.test(text)){ return '跟拍'; }
+  if(/转身|回头|环视|张望|环顾/.test(text)){ return '摇镜'; }
+  if(/凝视|注视|特写|盯着|看见|望向/.test(text)){ return '推镜'; }
+  if(/远处|远方|离开|远眺/.test(text)){ return '拉镜'; }
+  return i === 0 ? '固定' : SB_MOVE_WORDS[(i + 1) % SB_MOVE_WORDS.length];
+}
+function ruleShots(text, startNo){
+  var raw = String(text === undefined || text === null ? '' : text);
+  var sents = raw.split(/[。！？!?…；;\n]+/).map(function(s){
+    return s.replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  }).filter(function(s){ return !!s; });
+  if(!sents.length){ sents = [sbClip(raw, 60) || '未指定内容']; }
+  var max = 8, count = sents.length < max ? sents.length : max;
+  var per = Math.ceil(sents.length / count), groups = [], i;
+  for(i = 0; i < sents.length; i += per){ groups.push(sents.slice(i, i + per).join('。')); }
+  var shots = [], base = parseInt(startNo, 10);
+  if(!isFinite(base) || base < 1){ base = 1; }
+  for(i = 0; i < groups.length && i < max; i++){
+    var g = groups[i];
+    var scene = sbFindWord(g, SB_SCENE_WORDS) || '未指定场景';
+    var chars = sbFindWords(g, SB_CHAR_WORDS, 3);
+    var charText = chars.length ? chars.join('、') : '人物';
+    var action = sbClip(g, 48);
+    var shotType = sbFindWord(g, SB_SHOT_WORDS) || SB_SHOT_WORDS[i % SB_SHOT_WORDS.length];
+    var move = sbPickMove(g, i);
+    var dur = 2 + (i % 3);
+    var zhBits = [];
+    if(scene !== '未指定场景'){ zhBits.push(scene); }
+    if(chars.length){ zhBits.push(charText); }
+    if(action){ zhBits.push(action); }
+    zhBits.push('电影感，柔和光线，高细节，稳定运镜');
+    var zh = zhBits.join('，');
+    var tr = translate(zh);
+    var pos = (tr && tr[0]) ? tr[0] : '';
+    pos += (pos ? ', ' : '') + SB_MOVE_EN[move];
+    if(pos.indexOf('cinematic') < 0){ pos += ', cinematic'; }
+    if(pos.indexOf('highly detailed') < 0 && pos.indexOf('high detail') < 0){ pos += ', highly detailed'; }
+    var neg = negTemplate(pos) || DEFAULT_NEG;
+    shots.push({
+      no: base + i,
+      scene: scene,
+      characters: charText,
+      action: action,
+      shot: shotType + ' / ' + move,
+      duration: dur,
+      zh: zh,
+      pos: pos,
+      neg: neg
+    });
+  }
+  return shots;
+}
+
+/* ---------- 模型返回规范化：兼容英文键/中文键，缺英文时本地词典补译 ---------- */
+function sbField(raw, names){
+  if(!raw || typeof raw !== 'object'){ return ''; }
+  for(var i = 0; i < names.length; i++){
+    var v = raw[names[i]];
+    if(v === undefined || v === null){ continue; }
+    var s = String(v).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    if(s){ return s; }
+  }
+  return '';
+}
+function normalizeShot(raw, no, stats){
+  if(!raw || typeof raw !== 'object'){ return null; }
+  var scene = sbField(raw, ['scene','场景','地点','location']);
+  var characters = sbField(raw, ['characters','character','角色','人物']);
+  var action = sbField(raw, ['action','动作','情节','plot']);
+  var shot = sbField(raw, ['shot','景别','运镜','镜头','camera','shot_type']);
+  var durRaw = raw.duration;
+  if(durRaw === undefined || durRaw === null || String(durRaw).replace(/\s/g, '') === ''){ durRaw = raw['时长']; }
+  var duration = clampInt(durRaw, 2, 4, 3);
+  var zh = sbField(raw, ['zh_prompt','zh','中文提示词','prompt_zh','chinese','zh_text']);
+  var pos = sbField(raw, ['en_positive','pos','positive','英文正向','en_pos']);
+  var neg = sbField(raw, ['en_negative','neg','negative','英文负向','en_neg']);
+  // 没有任何可用提示词字段的条目视为无效，绝不凭空拼中文/英文来冒充模型输出
+  if(!zh && !pos){ return null; }
+  if(!pos && zh){
+    var tr = translate(zh);
+    pos = (tr && tr[0]) ? tr[0] : '';
+    // 词典只吐出未翻译中文时视为没有英文，不冒充补译结果
+    if(pos && !/[A-Za-z]/.test(pos)){ pos = ''; }
+    if(pos && stats){ stats.backfill += 1; }
+  }
+  if(!neg){ neg = negTemplate(pos) || DEFAULT_NEG; }
+  return {
+    no: no || 0,
+    scene: scene,
+    characters: characters,
+    action: action,
+    shot: shot,
+    duration: duration,
+    zh: zh,
+    pos: pos,
+    neg: neg
+  };
+}
+
+/* ---------- 表格渲染与编辑（事件委托，不逐字重渲染） ---------- */
+function renderSbTable(){
+  var box = q('sbTable');
+  if(!box){ return; }
+  if(!SB.shots.length){
+    box.innerHTML = '<div class=note>还没有分镜：粘贴小说文本后点「生成分镜」。</div>';
+    return;
+  }
+  var h = ['<table class=sbtable><thead><tr>',
+    '<th>镜号</th><th>场景</th><th>角色</th><th>动作</th><th>景别/运镜</th><th>时长(秒)</th>',
+    '<th>中文提示词</th><th>英文正向</th><th>英文负向</th><th>工作流</th>',
+    '</tr></thead><tbody>'];
+  for(var i = 0; i < SB.shots.length; i++){
+    var s = SB.shots[i];
+    h.push('<tr>');
+    h.push('<td class=num>' + (i + 1) + '</td>');
+    h.push('<td><input data-i="' + i + '" data-k="scene" value="' + esc(s.scene) + '"></td>');
+    h.push('<td><input data-i="' + i + '" data-k="characters" value="' + esc(s.characters) + '"></td>');
+    h.push('<td><textarea data-i="' + i + '" data-k="action">' + esc(s.action) + '</textarea></td>');
+    h.push('<td><input data-i="' + i + '" data-k="shot" value="' + esc(s.shot) + '"></td>');
+    h.push('<td><input type=number min=2 max=4 step=1 data-i="' + i + '" data-k="duration" value="' + esc(s.duration) + '"></td>');
+    h.push('<td class=prompt><textarea data-i="' + i + '" data-k="zh">' + esc(s.zh) + '</textarea></td>');
+    h.push('<td class=prompt><textarea data-i="' + i + '" data-k="pos">' + esc(s.pos) + '</textarea></td>');
+    h.push('<td class=prompt><textarea data-i="' + i + '" data-k="neg">' + esc(s.neg) + '</textarea></td>');
+    h.push('<td class=wfcell><button class=ghost data-act=copy data-i="' + i + '">复制</button> <button class=ghost data-act=down data-i="' + i + '">下载</button></td>');
+    h.push('</tr>');
+  }
+  h.push('</tbody></table>');
+  box.innerHTML = h.join('');
+}
+function updateSbSource(){
+  var el = q('sbSource');
+  if(!el){ return; }
+  var name = SB.model || '未知模型';
+  if(SB.source === 'ollama'){
+    el.className = 'sbsrc ok';
+    el.textContent = '模型生成（Ollama · ' + name + '）';
+  } else if(SB.source === 'mixed'){
+    el.className = 'sbsrc warn';
+    el.textContent = '部分模型生成（Ollama · ' + name + '，' + SB.modelChunks + ' 块）+ 规则降级（' + SB.ruleChunks + ' 块）';
+  } else if(SB.source === 'rule'){
+    el.className = 'sbsrc warn';
+    el.textContent = '规则切分（未使用模型：' + (SB.reason || '未调用模型') + '）';
+  } else {
+    el.className = 'sbsrc';
+    el.textContent = '';
+  }
+}
+function sbUpdateChunkNote(){
+  if(!SB.chunks.length){ sbSetChunkNote(''); return; }
+  sbSetChunkNote('共 ' + SB.chunks.length + ' 块，每块 ≤' + SB_MAXLEN + ' 字；模型 ' + SB.modelChunks + ' 块 / 规则 ' + SB.ruleChunks + ' 块');
+}
+function sbUniqReason(list){
+  var seen = {}, out = [], i, t, key;
+  for(i = 0; i < list.length; i++){
+    t = String(list[i] === undefined || list[i] === null ? '' : list[i]).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    if(!t){ continue; }
+    key = t.toLowerCase();
+    if(seen[key]){ continue; }
+    seen[key] = 1;
+    out.push(t);
+    if(out.length >= 3){ break; }
+  }
+  var s = out.join('；');
+  if(s.length > 160){ s = s.slice(0, 157) + '…'; }
+  return s;
+}
+
+/* ---------- 单镜头 WAN 2.1 文生视频工作流（ComfyUI 核心节点，API 格式） ---------- */
+function resOf(resKey){ return SB_RES[resKey] || SB_RES['832x480']; }
+function framesOf(sec){
+  var s = clampInt(sec, 2, 4, 3);
+  return s === 2 ? 33 : (s === 3 ? 49 : 65);
+}
+function shotWorkflow(shot, resKey){
+  shot = shot || {};
+  var res = resOf(resKey);
+  var frames = framesOf(shot.duration);
+  var pos = String(shot.pos === undefined || shot.pos === null ? '' : shot.pos).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  if(!pos && shot.zh){
+    var tr = translate(String(shot.zh));
+    pos = (tr && tr[0]) ? tr[0] : '';
+  }
+  if(!pos){ pos = 'cinematic scene, soft lighting, highly detailed, stable camera motion'; }
+  var neg = String(shot.neg === undefined || shot.neg === null ? '' : shot.neg).replace(/\s+/g, ' ').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  if(!neg){ neg = DEFAULT_NEG; }
+  var no = parseInt(shot.no, 10);
+  if(!isFinite(no) || no < 1){ no = 1; }
+  var prefix = 'storyboard_shot_' + pad2(no);
+  var seed = Math.floor(Math.random() * 2147483647);
+  var wf = {};
+  wf['1'] = apiNode('UNETLoader', {unet_name: 'wan2.1_t2v_1.3B_fp16.safetensors', weight_dtype: 'default'}, '加载 UNET（WAN2.1 T2V 1.3B）');
+  wf['2'] = apiNode('CLIPLoader', {clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', type: 'wan', device: 'default'}, '加载 CLIP（UMT5 xxl fp8）');
+  wf['3'] = apiNode('VAELoader', {vae_name: 'wan_2.1_vae.safetensors'}, '加载 VAE（WAN2.1）');
+  wf['4'] = apiNode('CLIPTextEncode', {text: pos, clip: ['2', 0]}, '正向提示词（英文）');
+  wf['5'] = apiNode('CLIPTextEncode', {text: neg, clip: ['2', 0]}, '负向提示词（英文）');
+  wf['6'] = apiNode('ModelSamplingSD3', {model: ['1', 0], shift: 8}, '模型采样偏移（SD3 shift）');
+  wf['7'] = apiNode('EmptyHunyuanLatentVideo', {width: res.width, height: res.height, length: frames, batch_size: 1}, '空视频潜空间');
+  wf['8'] = apiNode('KSampler', {
+    seed: seed,
+    steps: 20,
+    cfg: 6,
+    sampler_name: 'uni_pc',
+    scheduler: 'simple',
+    denoise: 1,
+    model: ['6', 0],
+    positive: ['4', 0],
+    negative: ['5', 0],
+    latent_image: ['7', 0]
+  }, 'KSampler 采样');
+  wf['9'] = apiNode('VAEDecode', {samples: ['8', 0], vae: ['3', 0]}, 'VAE 解码');
+  wf['10'] = apiNode('SaveWEBM', {images: ['9', 0], filename_prefix: prefix, codec: 'vp9', fps: 16, crf: 32}, '保存 WEBM 视频');
+  return wf;
+}
+function wfSummary(shot, resKey){
+  var res = resOf(resKey), dur = clampInt(shot ? shot.duration : 3, 2, 4, 3);
+  return res.width + '×' + res.height + ' · ' + framesOf(dur) + ' 帧（' + dur + ' 秒 @16fps）';
+}
+function showShotWorkflow(i, doCopy){
+  var shot = SB.shots[i];
+  if(!shot){ return; }
+  var resKey = q('sbRes').value;
+  var wf = shotWorkflow(shot, resKey);
+  var text = JSON.stringify(wf, null, 2);
+  q('sbWfJson').textContent = text;
+  if(doCopy){
+    copyText(text);
+    q('sbWfStatus').textContent = '已复制第 ' + (i + 1) + ' 镜的工作流 JSON（' + Object.keys(wf).length + ' 个节点，' + wfSummary(shot, resKey) + '）';
+  } else {
+    q('sbWfStatus').textContent = '预览第 1 镜的工作流：' + Object.keys(wf).length + ' 个节点 · ' + wfSummary(shot, resKey) + '。复制/下载单镜头 JSON 可直接 POST /prompt。';
+  }
+}
+function downloadShotWorkflow(i){
+  var shot = SB.shots[i];
+  if(!shot){ return; }
+  var wf = shotWorkflow(shot, q('sbRes').value);
+  var text = JSON.stringify(wf, null, 2);
+  q('sbWfJson').textContent = text;
+  var name = 'shot_' + pad2(i + 1) + '_workflow.json';
+  sbDownload(name, text, 'application/json');
+  q('sbWfStatus').textContent = '已下载 ' + name + '（' + Object.keys(wf).length + ' 个节点，可直接 POST /prompt）';
+}
+
+/* ---------- 导出 CSV / Markdown ---------- */
+function sbCsvCell(v){
+  var s = String(v === undefined || v === null ? '' : v);
+  if(s.indexOf('"') >= 0 || s.indexOf(',') >= 0 || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0){
+    return '"' + s.split('"').join('""') + '"';
+  }
+  return s;
+}
+function shotsToCSV(shots){
+  var head = ['镜号','场景','角色','动作','景别/运镜','时长(秒)','中文提示词','英文正向提示词','英文负向提示词'];
+  var rows = [head.map(sbCsvCell).join(',')], i;
+  for(i = 0; i < shots.length; i++){
+    var s = shots[i] || {};
+    rows.push([i + 1, s.scene, s.characters, s.action, s.shot, s.duration, s.zh, s.pos, s.neg].map(sbCsvCell).join(','));
+  }
+  return rows.join('\r\n');
+}
+function sbMdCell(v){
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/\|/g, '\\|')
+    .replace(/\r\n|\r|\n/g, '<br>');
+}
+function shotsToMarkdown(shots){
+  var head = ['镜号','场景','角色','动作','景别/运镜','时长(秒)','中文提示词','英文正向提示词','英文负向提示词'];
+  var lines = ['| ' + head.join(' | ') + ' |', '| ' + head.map(function(){ return '---'; }).join(' | ') + ' |'], i;
+  for(i = 0; i < shots.length; i++){
+    var s = shots[i] || {};
+    lines.push('| ' + [i + 1, s.scene, s.characters, s.action, s.shot, s.duration, s.zh, s.pos, s.neg].map(sbMdCell).join(' | ') + ' |');
+  }
+  return lines.join('\n');
+}
+
+/* ---------- 纯 JS ZIP（store 不压缩 · UTF-8 文件名标志位 · CRC32），可被 Python zipfile 读取 ---------- */
+var SB_CRC_TABLE = null;
+function sbCrcTable(){
+  if(SB_CRC_TABLE){ return SB_CRC_TABLE; }
+  var t = [], c, n, k;
+  for(n = 0; n < 256; n++){
+    c = n;
+    for(k = 0; k < 8; k++){ c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); }
+    t[n] = c >>> 0;
+  }
+  SB_CRC_TABLE = t;
+  return t;
+}
+function crc32(bytes){
+  var t = sbCrcTable(), c = 0xFFFFFFFF;
+  for(var i = 0; i < bytes.length; i++){ c = t[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); }
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function utf8Bytes(str){
+  var out = [], i, code, next;
+  str = String(str === undefined || str === null ? '' : str);
+  for(i = 0; i < str.length; i++){
+    code = str.charCodeAt(i);
+    if(code >= 0xD800 && code <= 0xDBFF && (i + 1) < str.length){
+      next = str.charCodeAt(i + 1);
+      if(next >= 0xDC00 && next <= 0xDFFF){
+        code = 0x10000 + ((code - 0xD800) << 10) + (next - 0xDC00);
+        i += 1;
+      }
+    }
+    if(code < 0x80){ out.push(code); }
+    else if(code < 0x800){ out.push(0xC0 | (code >> 6), 0x80 | (code & 0x3F)); }
+    else if(code < 0x10000){ out.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F)); }
+    else { out.push(0xF0 | (code >> 18), 0x80 | ((code >> 12) & 0x3F), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F)); }
+  }
+  return out;
+}
+function sbU16(v){ return [v & 0xFF, (v >>> 8) & 0xFF]; }
+function sbU32(v){ return [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF]; }
+function sbDosTime(){
+  var d = new Date(), y = d.getFullYear();
+  if(y < 1980){ y = 1980; }
+  var time = ((d.getHours() & 0x1F) << 11) | ((d.getMinutes() & 0x3F) << 5) | ((Math.floor(d.getSeconds() / 2)) & 0x1F);
+  var date = (((y - 1980) & 0x7F) << 9) | (((d.getMonth() + 1) & 0x0F) << 5) | (d.getDate() & 0x1F);
+  return {time: time, date: date};
+}
+function buildZip(files){
+  var list = files || [], out = [], central = [], dt = sbDosTime(), i, j;
+  for(i = 0; i < list.length; i++){
+    var nameBytes = utf8Bytes(list[i] ? list[i].name : '');
+    var dataBytes = utf8Bytes(list[i] ? list[i].data : '');
+    var crc = crc32(dataBytes);
+    var offset = out.length;
+    var head = sbU32(0x04034B50).concat(sbU16(20), sbU16(0x0800), sbU16(0), sbU16(dt.time), sbU16(dt.date),
+      sbU32(crc), sbU32(dataBytes.length), sbU32(dataBytes.length), sbU16(nameBytes.length), sbU16(0));
+    for(j = 0; j < head.length; j++){ out.push(head[j]); }
+    for(j = 0; j < nameBytes.length; j++){ out.push(nameBytes[j]); }
+    for(j = 0; j < dataBytes.length; j++){ out.push(dataBytes[j]); }
+    var cd = sbU32(0x02014B50).concat(sbU16(20), sbU16(20), sbU16(0x0800), sbU16(0), sbU16(dt.time), sbU16(dt.date),
+      sbU32(crc), sbU32(dataBytes.length), sbU32(dataBytes.length), sbU16(nameBytes.length), sbU16(0), sbU16(0),
+      sbU16(0), sbU16(0), sbU32(0), sbU32(offset));
+    for(j = 0; j < cd.length; j++){ central.push(cd[j]); }
+    for(j = 0; j < nameBytes.length; j++){ central.push(nameBytes[j]); }
+  }
+  var cdStart = out.length;
+  for(j = 0; j < central.length; j++){ out.push(central[j]); }
+  var eocd = sbU32(0x06054B50).concat(sbU16(0), sbU16(0), sbU16(list.length), sbU16(list.length),
+    sbU32(central.length), sbU32(cdStart), sbU16(0));
+  for(j = 0; j < eocd.length; j++){ out.push(eocd[j]); }
+  var bytes = new Uint8Array(out.length);
+  for(j = 0; j < out.length; j++){ bytes[j] = out[j] & 0xFF; }
+  return bytes;
+}
+function exportAllWorkflows(){
+  if(!SB.shots.length){ sbSetStatus('还没有分镜，请先点「生成分镜」'); return; }
+  var resKey = q('sbRes').value, files = [], i;
+  for(i = 0; i < SB.shots.length; i++){
+    files.push({name: 'shot_' + pad2(i + 1) + '.json', data: JSON.stringify(shotWorkflow(SB.shots[i], resKey), null, 2)});
+  }
+  sbDownload('storyboard_workflows.zip', buildZip(files), 'application/zip');
+  q('sbWfStatus').textContent = '已导出 ' + files.length + ' 个镜头工作流到 storyboard_workflows.zip（store 不压缩，解压后每个 JSON 可直接 POST /prompt）';
+}
+
+/* ---------- 调用后端：/api/storyboard（成功才算模型；其余一律规则降级并如实标注） ---------- */
+function sbPostStoryboard(text, model){
+  return new Promise(function(resolve){
+    var done = false;
+    var timer = setTimeout(function(){
+      if(!done){ done = true; resolve({ok: false, error: '请求超时（' + Math.round(SB_TIMEOUT_MS / 1000) + ' 秒）'}); }
+    }, SB_TIMEOUT_MS);
+    function finish(v){ if(!done){ done = true; clearTimeout(timer); resolve(v); } }
+    var body;
+    try { body = JSON.stringify({text: text, model: model || ''}); }
+    catch(e){ finish({ok: false, error: '请求序列化失败：' + (e.message || e)}); return; }
+    try {
+      fetch('/api/storyboard', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: body})
+        .then(function(r){
+          return r.text().then(function(t){
+            var j = null;
+            try { j = JSON.parse(t); } catch(e){ j = null; }
+            return {status: r.status, ok: r.ok, json: j};
+          });
+        })
+        .then(function(res){
+          var j = res.json || {};
+          if(res.ok && j.ok === true && j.shots instanceof Array && j.shots.length){
+            finish({ok: true, shots: j.shots, source: j.source || 'ollama', model: j.model || ''});
+            return;
+          }
+          if(res.ok && j.ok === true){
+            finish({ok: false, error: '后端返回成功但没有 shots', model: j.model || ''});
+            return;
+          }
+          var why;
+          if(!res.json){ why = '响应不是 JSON（HTTP ' + res.status + '）'; }
+          else { why = j.error || j.detail || ('HTTP ' + res.status); }
+          if(res.status === 404){ why = '后端没有 /api/storyboard（HTTP 404）'; }
+          finish({ok: false, error: String(why), model: j.model || ''});
+        })
+        .catch(function(e){ finish({ok: false, error: '网络错误：' + (e && e.message ? e.message : e)}); });
+    } catch(e){ finish({ok: false, error: '无法发起请求：' + (e.message || e)}); }
+  });
+}
+function sbUnload(){
+  try {
+    fetch('/api/unload', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
+      .then(function(){}, function(){});
+  } catch(e){}
+}
+function generateStoryboard(){
+  if(SB.busy){ return; }
+  var text = q('sbText').value.replace(/\r\n?/g, '\n');
+  if(!text.replace(/\s/g, '')){ sbSetStatus('请先粘贴小说文本或选择 .txt 文件'); return; }
+  var chunks = splitNovel(text, SB_MAXLEN);
+  if(!chunks.length){ sbSetStatus('没有可用的文本'); return; }
+  SB.busy = true;
+  SB.shots = [];
+  SB.source = '';
+  SB.model = '';
+  SB.reason = '';
+  SB.chunks = chunks;
+  SB.modelChunks = 0;
+  SB.ruleChunks = 0;
+  SB.backfilled = 0;
+  q('sbRun').disabled = true;
+  q('sbCsv').disabled = true;
+  q('sbMd').disabled = true;
+  q('sbWfAll').disabled = true;
+  q('sbTable').innerHTML = '';
+  q('sbWfJson').textContent = '';
+  updateSbSource();
+  q('sbSource').className = 'sbsrc';
+  q('sbSource').textContent = '生成中…';
+  sbUpdateChunkNote();
+  var model = q('sbModel').value.replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+  var stats = {backfill: 0}, reasons = [], seq = [], idx = 0;
+  function done(){
+    SB.shots = seq;
+    for(var i = 0; i < SB.shots.length; i++){ SB.shots[i].no = i + 1; }
+    SB.source = (SB.modelChunks && SB.ruleChunks) ? 'mixed' : (SB.modelChunks ? 'ollama' : 'rule');
+    SB.reason = sbUniqReason(reasons) || (SB.ruleChunks ? 'Ollama 不可用或返回无法解析' : '');
+    SB.backfilled = stats.backfill;
+    SB.busy = false;
+    q('sbRun').disabled = false;
+    renderSbTable();
+    updateSbSource();
+    sbUpdateChunkNote();
+    var has = SB.shots.length > 0;
+    q('sbCsv').disabled = !has;
+    q('sbMd').disabled = !has;
+    q('sbWfAll').disabled = !has;
+    var msg = '完成：共 ' + SB.shots.length + ' 个镜头（模型 ' + SB.modelChunks + ' 块 / 规则 ' + SB.ruleChunks + ' 块）';
+    if(SB.backfilled){ msg += '；' + SB.backfilled + ' 个镜头英文缺失时由本地词典补译'; }
+    if(SB.source === 'rule'){ msg += '；未使用模型：' + (SB.reason || '模型未返回结果'); }
+    sbSetStatus(msg);
+    if(has){ showShotWorkflow(0, false); }
+    if(SB.modelChunks > 0){ sbUnload(); }
+  }
+  function step(){
+    if(idx >= chunks.length){ done(); return; }
+    var i = idx;
+    sbSetStatus('正在生成第 ' + (i + 1) + '/' + chunks.length + ' 块…');
+    sbPostStoryboard(chunks[i].text, model).then(function(res){
+      var got = [], errText = '';
+      if(res.ok){
+        try {
+          for(var k = 0; k < res.shots.length; k++){
+            var s = normalizeShot(res.shots[k], 0, stats);
+            if(s){ got.push(s); }
+          }
+        } catch(e){ got = []; errText = '处理模型输出失败：' + (e.message || e); }
+      }
+      if(got.length){
+        SB.modelChunks += 1;
+        if(!SB.model && res.model){ SB.model = res.model; }
+        for(var a = 0; a < got.length; a++){ seq.push(got[a]); }
+      } else {
+        SB.ruleChunks += 1;
+        if(errText){ reasons.push(errText); }
+        else if(res.ok){ reasons.push('模型返回的 shots 为空'); }
+        else { reasons.push(res.error || '未知原因'); }
+        var rs = ruleShots(chunks[i].text, seq.length + 1);
+        for(var b = 0; b < rs.length; b++){ seq.push(rs[b]); }
+      }
+      idx += 1;
+      sbUpdateChunkNote();
+      step();
+    });
+  }
+  step();
+}
+
+/* ---------- 事件绑定与初始化 ---------- */
+q('sbRun').onclick = generateStoryboard;
+q('sbCsv').onclick = function(){
+  if(!SB.shots.length){ sbSetStatus('还没有分镜，请先点「生成分镜」'); return; }
+  sbDownload('storyboard.csv', '\ufeff' + shotsToCSV(SB.shots), 'text/csv;charset=utf-8');
+  sbSetStatus('已导出 storyboard.csv（' + SB.shots.length + ' 个镜头，UTF-8 BOM）');
+};
+q('sbMd').onclick = function(){
+  if(!SB.shots.length){ sbSetStatus('还没有分镜，请先点「生成分镜」'); return; }
+  sbDownload('storyboard.md', shotsToMarkdown(SB.shots), 'text/markdown;charset=utf-8');
+  sbSetStatus('已导出 storyboard.md（' + SB.shots.length + ' 个镜头）');
+};
+q('sbWfAll').onclick = exportAllWorkflows;
+q('sbFile').onchange = function(){
+  var f = this.files && this.files[0];
+  if(!f){ return; }
+  var reader = new FileReader();
+  reader.onload = function(){
+    var t = String(reader.result === undefined || reader.result === null ? '' : reader.result).replace(/^\ufeff/, '');
+    q('sbText').value = t;
+    sbSetStatus('已读入 ' + f.name + '（' + t.length + ' 字）');
+  };
+  reader.onerror = function(){ sbSetStatus('读取文件失败：' + f.name); };
+  reader.readAsText(f, 'utf-8');
+};
+q('sbTable').oninput = function(ev){
+  var t = ev.target || ev.srcElement;
+  if(!t || !t.getAttribute){ return; }
+  var k = t.getAttribute('data-k'), i = parseInt(t.getAttribute('data-i'), 10);
+  if(!k || !isFinite(i) || !SB.shots[i]){ return; }
+  if(k === 'duration'){ SB.shots[i].duration = clampInt(t.value, 2, 4, 3); }
+  else { SB.shots[i][k] = t.value; }
+};
+q('sbTable').onchange = function(ev){
+  var t = ev.target || ev.srcElement;
+  if(!t || !t.getAttribute || t.getAttribute('data-k') !== 'duration'){ return; }
+  var i = parseInt(t.getAttribute('data-i'), 10);
+  if(!isFinite(i) || !SB.shots[i]){ return; }
+  SB.shots[i].duration = clampInt(t.value, 2, 4, 3);
+  t.value = SB.shots[i].duration;
+};
+q('sbTable').onclick = function(ev){
+  var t = ev.target || ev.srcElement;
+  while(t && t !== this){
+    if(t.getAttribute && t.getAttribute('data-act')){ break; }
+    t = t.parentNode;
+  }
+  if(!t || t === this || !t.getAttribute){ return; }
+  var act = t.getAttribute('data-act'), i = parseInt(t.getAttribute('data-i'), 10);
+  if(!isFinite(i) || !SB.shots[i]){ return; }
+  if(act === 'copy'){ showShotWorkflow(i, true); }
+  else if(act === 'down'){ downloadShotWorkflow(i); }
+};
+function sbLoadConfig(){
+  try {
+    fetch('/api/config', {cache: 'no-store'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        var m = (j && j.ollama_model) ? String(j.ollama_model) : '';
+        if(!m){ return; }
+        var hint = q('sbModelHint');
+        if(hint){ hint.textContent = '后端配置的 Ollama 模型：' + m + '（上面留空即使用它，也可临时覆盖）'; }
+        var inp = q('sbModel');
+        if(inp && inp.placeholder.indexOf('留空') === 0){ inp.placeholder = '留空＝使用后端配置（' + m + '）'; }
+      })
+      .catch(function(){});
+  } catch(e){}
+}
+sbLoadConfig();
+
 if(location.hash === '#selftest'){
   var CASES = ['一个女孩，长发，蓝色眼睛', '一个穿着白色连衣裙的可爱女孩，长发，蓝色眼睛，微笑，站在樱花树下，阳光，柔光，电影感，杰作，最高画质', 'masterpiece, best quality, 8k, 一个女孩', '夕阳下的一只猫', '赛博朋克风格，霓虹灯，雨夜，街道'];
   var out = CASES.map(function(t){ return [t, translate(t)]; });
